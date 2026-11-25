@@ -13,6 +13,12 @@ from .filters import CFG, NEEDS_DESCRIPTION, evaluate, in_office_city, priority_
 from .settings import PROFILE_PATH
 
 
+def cap_reached(db) -> bool:
+    """limits.max_cards_per_day is set and that many cards went out in the last 24 hours (not set = no cap)."""
+    cap = int(CFG["limits"].get("max_cards_per_day") or 0)
+    return bool(cap) and store.cards_last_day(db) >= cap
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=CFG["search"]["period_days"])
@@ -39,12 +45,16 @@ def main() -> None:
     if not args.no_notify:
         # Retry reports that failed earlier (for example while the proxy was down), oldest first
         for row in store.due_later(db):  # Позже ⏳: the snoozed card comes back
+            if cap_reached(db):
+                break
             message_id = notify.send_card(notify.format_vacancy(row), row["id"])
             if message_id is None:
                 break
             store.mark_notified(db, row["id"], message_id)
             resent += 1
         for row in db.execute("SELECT * FROM vacancies WHERE status='ready' ORDER BY first_seen").fetchall():
+            if cap_reached(db):
+                break  # the rest stays 'ready' and goes out when the 24-hour window frees a slot
             message_id = notify.send_card(notify.format_vacancy(row), row["id"])
             if message_id is None:
                 break  # Telegram is unreachable, try again next run
@@ -92,6 +102,8 @@ def main() -> None:
             continue
         if processed >= args.limit:
             break  # leave the rest unseen so the next run picks them up
+        if not args.no_notify and cap_reached(db):
+            break  # daily card cap: no LLM spend on vacancies that could not be sent now; they wait unseen
         budget = CFG["limits"].get("daily_llm_budget_usd", 0.5)
         if store.spend_last_day(db) >= budget:
             alerts.problem(

@@ -128,6 +128,11 @@ def mark_notified(db: sqlite3.Connection, vacancy_id: str, message_id: int | Non
     db.commit()
 
 
+def cards_last_day(db: sqlite3.Connection) -> int:
+    """Vacancy cards sent to Telegram in the last 24 hours (for limits.max_cards_per_day)."""
+    return db.execute("SELECT COUNT(*) FROM vacancies WHERE notified_at>=?", (int(time.time()) - 86400,)).fetchone()[0]
+
+
 def mark_dismissed(db: sqlite3.Connection, vacancy_id: str) -> None:
     """The user pressed ✕: the vacancy is not wanted, so rebuilds skip it and it is never sent again."""
     db.execute("UPDATE vacancies SET status='dismissed', dismissed_at=? WHERE id=? AND applied_at IS NULL", (int(time.time()), vacancy_id))

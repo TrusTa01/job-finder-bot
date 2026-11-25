@@ -67,6 +67,7 @@ low_priority_keywords:
 limits:
   daily_llm_budget_usd: 0.5         # stop LLM calls and alert when the last 24 hours cost this much
   max_applies_per_day: 30
+  max_cards_per_day: 12              # at most this many vacancy cards to Telegram per 24 hours; the rest waits. Missing or 0 = no cap
   mode: draft_only                   # draft_only | auto
 
 # Basic answers copied under vacancies whose response has a questionnaire.
