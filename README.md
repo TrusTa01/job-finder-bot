@@ -20,7 +20,7 @@ Personal tool · runs on a VPS · prompts written for the Russian job market
 
 ## Demo
 
-https://github.com/user-attachments/assets/213f55fc-c068-40dd-aa8c-d25bfdf99da9
+https://github.com/user-attachments/assets/e64fd5cf-e367-416a-b775-672695d7b954
 
 > [!NOTE]
 > The bot only prepares drafts. Sending an application is always a manual step: auto-apply is not built on purpose.
