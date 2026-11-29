@@ -20,7 +20,7 @@
 
 ## Демо
 
-https://github.com/user-attachments/assets/213f55fc-c068-40dd-aa8c-d25bfdf99da9
+https://github.com/user-attachments/assets/1ae1428c-9801-424b-99dc-07aa28ce609c
 
 > [!NOTE]
 > Бот только готовит черновики. Отклик всегда отправляется вручную: автоотклик сознательно не сделан.
