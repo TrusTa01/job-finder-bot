@@ -86,7 +86,7 @@ def main() -> None:
 
     new = sorted((v for v in found.values() if v["id"] not in known), key=lambda v: v["published_at"], reverse=True)
     cache = hh.load_cache() if hh_on else {}
-    stats = {"found": len(found), "new": len(new), "filtered": 0, "screened_out": 0, "duplicate": 0, "ready": 0, "sent": 0, "resent": resent, "errors": 0, "hh_errors": 0}
+    counts = {"found": len(found), "new": len(new), "filtered": 0, "screened_out": 0, "duplicate": 0, "ready": 0, "sent": 0, "resent": resent, "errors": 0, "hh_errors": 0}
     processed = 0
     for v in new:
         verdict = evaluate(v)
@@ -94,11 +94,11 @@ def main() -> None:
             try:
                 verdict = evaluate(v, hh.get_description(v["id"], cache))
             except RuntimeError:
-                stats["hh_errors"] += 1  # not saved, so the next run retries it
+                counts["hh_errors"] += 1  # not saved, so the next run retries it
                 continue
         if verdict.skip:
             store.save_vacancy(db, v, "filtered", reason=verdict.reason)
-            stats["filtered"] += 1
+            counts["filtered"] += 1
             continue
         if processed >= args.limit:
             break  # leave the rest unseen so the next run picks them up
@@ -116,13 +116,13 @@ def main() -> None:
         try:
             description = hh.get_description(v["id"], cache)
         except RuntimeError:
-            stats["hh_errors"] += 1
+            counts["hh_errors"] += 1
             continue
         desc_hash = store.description_hash(description)
         original = store.find_repost(db, desc_hash, v.get("alternate_url"))
         if original:
             store.save_vacancy(db, v, "duplicate", desc_hash=desc_hash, reason=f"репост {original}")
-            stats["duplicate"] += 1
+            counts["duplicate"] += 1
             continue
         try:
             decision, usage = llm.screen(profile, v, description)
@@ -138,41 +138,41 @@ def main() -> None:
                     db, v, "screened_out", verdict.priority, fit=fit, reason=decision.get("reason"),
                     stack=decision.get("stack"), desc_hash=desc_hash,
                 )
-                stats["screened_out"] += 1
+                counts["screened_out"] += 1
                 continue
             letter, usage = llm.write_letter(profile, v, description, issue)
             store.log_usage(db, *usage)
         except RuntimeError:
-            stats["errors"] += 1  # not saved, so the next run retries it
+            counts["errors"] += 1  # not saved, so the next run retries it
             continue
         store.save_vacancy(
             db, v, "ready", priority_after_screen(fit, decision.get("required_grade"), issue), fit=fit, reason=decision.get("reason"),
             issue=issue, grade=decision.get("required_grade"), stack=decision.get("stack"), letter=letter, desc_hash=desc_hash,
         )
-        stats["ready"] += 1
+        counts["ready"] += 1
         if not args.no_notify:
             row = db.execute("SELECT * FROM vacancies WHERE id=?", (v["id"],)).fetchone()
             message_id = notify.send_card(notify.format_vacancy(row), v["id"])
             if message_id is not None:
                 store.mark_notified(db, v["id"], message_id)
-                stats["sent"] += 1
+                counts["sent"] += 1
     if hh_on:
         hh.save_cache(cache)
-        if stats["hh_errors"] and not (stats["ready"] or stats["screened_out"]):
+        if counts["hh_errors"] and not (counts["ready"] or counts["screened_out"]):
             alerts.problem(
                 db, "hh_desc",
-                f"hh.ru не отдаёт описания вакансий (ошибок в этом запуске: {stats['hh_errors']}): сессия могла истечь. " + alerts.HH_HELP,
+                f"hh.ru не отдаёт описания вакансий (ошибок в этом запуске: {counts['hh_errors']}): сессия могла истечь. " + alerts.HH_HELP,
             )
-        elif not stats["hh_errors"]:
+        elif not counts["hh_errors"]:
             alerts.recovered(db, "hh_desc", "описания вакансий с hh.ru снова загружаются.")
 
-    if stats["errors"] and not (stats["ready"] or stats["screened_out"]):
+    if counts["errors"] and not (counts["ready"] or counts["screened_out"]):
         alerts.problem(
             db, "llm",
-            f"не удаётся получить ответ от модели DeepSeek (ошибок в этом запуске: {stats['errors']}). "
+            f"не удаётся получить ответ от модели DeepSeek (ошибок в этом запуске: {counts['errors']}). "
             "Проверьте ключ и баланс на сервере.",
         )
-    elif stats["ready"] or stats["screened_out"]:
+    elif counts["ready"] or counts["screened_out"]:
         alerts.recovered(db, "llm", "модель отвечает.")
 
     if not args.no_notify:
@@ -183,12 +183,12 @@ def main() -> None:
             if not source_on(module):
                 continue
             try:
-                stats[name] = check(db)
+                counts[name] = check(db)
             except Exception as e:  # noqa: BLE001 - reported below, the rest of the pass still runs
-                stats[name] = f"error: {type(e).__name__}"
+                counts[name] = f"error: {type(e).__name__}"
 
     alerts.heartbeat(db)
-    print(stats, f"| total LLM spend: ${store.total_cost(db):.4f}")
+    print(counts, f"| total LLM spend: ${store.total_cost(db):.4f}")
 
 
 def cli() -> None:
