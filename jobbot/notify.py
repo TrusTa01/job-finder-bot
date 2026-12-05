@@ -1,4 +1,5 @@
 """Telegram reports through a proxy (api.telegram.org is blocked from Russian IPs)."""
+import html
 import re
 import time
 
@@ -65,9 +66,12 @@ def send(text: str, vacancy_id: str | None = None) -> bool:
     return send_card(text, vacancy_id) is not None
 
 
-def send_card(text: str, vacancy_id: str | None = None, markup: dict | None = None) -> int | None:
+def send_card(text: str, vacancy_id: str | None = None, markup: dict | None = None, parse_mode: str | None = None) -> int | None:
     """Send a report. Returns the id of its first message (to delete or replace it later), or None on failure.
-    markup replaces the default buttons (outreach cards have their own)."""
+    markup replaces the default buttons (outreach cards have their own). parse_mode="HTML" sends formatted text; a text longer than
+    one message is sent as plain text instead, because a split could cut a tag in two."""
+    if parse_mode == "HTML" and len(text) > LIMIT:
+        text, parse_mode = html.unescape(re.sub(r"<[^>]+>", "", text)), None
     token, chat = settings.get("TELEGRAM_BOT_TOKEN"), settings.get("TELEGRAM_CHAT_ID")
     proxy = settings.telegram_proxy()
     proxies = {"https": proxy, "http": proxy} if proxy else None
@@ -81,7 +85,7 @@ def send_card(text: str, vacancy_id: str | None = None, markup: dict | None = No
             try:
                 r = requests.post(
                     API.format(token=token, method="sendMessage"),
-                    json={"chat_id": chat, "text": chunk, "disable_web_page_preview": True, "reply_markup": markup or _keyboard(vacancy_id)},
+                    json={"chat_id": chat, "text": chunk, "disable_web_page_preview": True, "reply_markup": markup or _keyboard(vacancy_id), **({"parse_mode": parse_mode} if parse_mode else {})},
                     proxies=proxies,
                     timeout=30,
                 )
@@ -90,6 +94,9 @@ def send_card(text: str, vacancy_id: str | None = None, markup: dict | None = No
                         first_id = r.json()["result"]["message_id"]
                     break
                 error = f"HTTP {r.status_code}"
+                if r.status_code == 400 and parse_mode:  # Telegram refused the markup: send the same text plain rather than lose the card
+                    chunk, parse_mode = html.unescape(re.sub(r"<[^>]+>", "", chunk)), None
+                    continue
                 if r.status_code == 429:  # flood control: wait as long as Telegram asks
                     try:
                         wait = int(r.json().get("parameters", {}).get("retry_after", 3))
@@ -224,11 +231,6 @@ def format_target(row, reminder: bool = False, returned: bool = False) -> str:
     return "\n".join(lines)
 
 
-EXCHANGE_LABELS = {"kwork": "Kwork"}
-ORDER_KINDS = {"mobile": "мобильное приложение", "bot": "бот или Mini App", "web": "веб", "other": "другое"}
-ORDER_FITS = {"yes": "подходит", "maybe": "возможно"}
-
-
 def order_markup(order_id: int, url: str, state: str = "new") -> dict:
     """Freelance order card buttons (callback data f:<action>:<id>, handled by listener.py). After "sent" only the link stays."""
     link = [{"text": "Открыть заказ 🔗", "url": url}]
@@ -241,33 +243,10 @@ def order_markup(order_id: int, url: str, state: str = "new") -> dict:
     ]}
 
 
-def _money(value: int) -> str:
-    return f"{value:,}".replace(",", " ")
-
-
 def format_order(row, returned: bool = False) -> str:
-    """The card of a freelance order: the facts, the verdict, the price by the formula, and the draft bid."""
-    head = f"🛒 {EXCHANGE_LABELS.get(row['exchange'], row['exchange'])}: {row['title']}"
-    if returned:
-        head = "↩️ Вы отложили этот заказ, возвращаю карточку.\n\n" + head
-    facts = [f"бюджет заказчика {_money(row['budget'])} ₽" if row["budget"] else "бюджет не указан"]
-    facts += [f"срок {row['days']} дн."] if row["days"] else []
-    facts += [f"заказчик {row['customer']}"] if row["customer"] else []
-    lines = [head, " · ".join(facts), f"Оценка: {ORDER_FITS.get(row['fit'], row['fit'])} ({ORDER_KINDS.get(row['kind'], row['kind'] or '')})", row["reason"] or ""]
-    if row["flag"]:
-        lines.append(f"Внимание: {row['flag']}")
-    if row["attach_note"]:
-        lines.append(f"Файлы заказчика: {row['attach_note']}")
-    if row["price_min"]:
-        lines.append(f"Вилка по формуле: {_money(row['price_min'])} - {_money(row['price_max'])} ₽ (оценка {row['hours_min']:g}-{row['hours_max']:g} ч). Черновая цифра, проверьте.")
-    if row["hidden"]:
-        lines.append(f"Может понадобиться дополнительно: {row['hidden']}")
-    if row["question"]:
-        lines.append(f"Вопрос заказчику: {row['question']}")
-    if row["bid"]:
-        lines += ["", "Предложение:", row["bid"]]
-    lines += ["", row["url"]]
-    return "\n".join(lines)
+    """The card of a freelance order as HTML (send it with parse_mode="HTML"); the layout lives in freelance/card.py."""
+    from .freelance import card
+    return card.format_order(row, returned)
 
 
 def format_vacancy(row) -> str:
