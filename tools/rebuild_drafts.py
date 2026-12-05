@@ -8,6 +8,9 @@ Usage (on the server, from the project folder):
     python -m tools.rebuild_drafts --dry-run      # how many drafts would be rebuilt, nothing sent
     python -m tools.rebuild_drafts                # rebuild and send
     python -m tools.rebuild_drafts --ids hh-id1 tg:channel/12   # only these vacancy ids (targets are skipped)
+    python -m tools.rebuild_drafts --days 3       # only vacancies first seen in the last 3 days
+Every vacancy without a ✅ or ✕ counts as still open, including ones you simply ignored; the new card asks about it again.
+--days keeps old unanswered ones from coming back.
 An old card is removed only after its new text is written. Telegram cannot delete cards older than 48 hours or cards
 sent before message ids were stored: those stay in the chat (the older ones get a short "updated" mark instead).
 """
@@ -90,7 +93,7 @@ def _rebuild_targets(db, profile: str, dry_run: bool) -> tuple[int, int]:
             continue
         _retire_old_card(row)
         fresh = targets.get(db, row["id"])
-        message_id = notify.send_card("ОБНОВЛЕНО: сообщение написано заново по новым правилам\n\n" + notify.format_target(fresh), markup=notify.target_markup(row["id"]))
+        message_id = notify.send_card("🔄 <i>Обновлено: сообщение написано заново по новым правилам</i>\n\n" + notify.format_target(fresh), markup=notify.target_markup(row["id"]), parse_mode="HTML")
         if message_id is not None:
             targets.mark_returned(db, row["id"], message_id)
     return done, failed
@@ -100,6 +103,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="only count the drafts, call nothing")
     parser.add_argument("--ids", nargs="*", help="rebuild only these vacancy ids")
+    parser.add_argument("--days", type=int, help="rebuild only vacancies first seen in the last N days (older ones you never answered stay as they are)")
     args = parser.parse_args()
 
     db = store.connect()
@@ -112,6 +116,8 @@ def main() -> None:
     ).fetchall()
     if args.ids:
         rows = [r for r in rows if r["id"] in set(args.ids)]
+    if args.days:
+        rows = [r for r in rows if r["first_seen"] >= time.time() - args.days * 86400]
     rejected = [r for r in rows if _rejected_now(r)]
     rows = [r for r in rows if not _rejected_now(r)]
     print(f"drafts to rebuild: {len(rows)}, to remove (rejected by the current config): {len(rejected)}")
@@ -147,7 +153,7 @@ def main() -> None:
         db.commit()
         _retire_old_card(row)
         fresh = db.execute("SELECT * FROM vacancies WHERE id=?", (row["id"],)).fetchone()
-        message_id = notify.send_card("ОБНОВЛЕНО: письмо написано заново по новым правилам\n\n" + notify.format_vacancy(fresh), row["id"])
+        message_id = notify.send_card("🔄 <i>Обновлено: письмо написано заново по новым правилам</i>\n\n" + notify.format_vacancy(fresh), row["id"], parse_mode="HTML")
         if message_id is not None:
             store.mark_notified(db, row["id"], message_id)
         done += 1
