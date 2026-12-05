@@ -19,6 +19,9 @@ LETTER_MODEL, LETTER_EFFORT = "deepseek-flash", "low"
 
 # USD per 1M tokens at peak rates: (input cache miss, input cache hit, output)
 PRICES = {"deepseek-flash": (0.30, 0.006, 1.20), "deepseek-v4-pro": (1.32, 0.044, 3.96)}
+# Calibrated on 2026-12-05 against the DeepSeek dashboard: 30 days billed $1.72 where these peak rates gave $2.51
+# (tokens and requests matched), because calls in off-peak hours cost less. Applied to every estimate and to the daily budget.
+PRICE_FACTOR = 0.69
 
 PROMPTS_FILE = settings.ROOT / CFG.get("prompts", "prompts/example.yaml")  # prompt texts per candidate field: prompts/*.yaml
 try:
@@ -83,7 +86,7 @@ def _cost(model: str, usage: dict) -> tuple[int, int, float]:
     hit = usage.get("prompt_cache_hit_tokens", 0)
     miss = usage.get("prompt_cache_miss_tokens", usage.get("prompt_tokens", 0) - hit)
     out = usage.get("completion_tokens", 0)
-    return hit + miss, out, (miss * p_miss + hit * p_hit + out * p_out) / 1e6
+    return hit + miss, out, (miss * p_miss + hit * p_hit + out * p_out) / 1e6 * PRICE_FACTOR
 
 
 # The vacancy text comes from an employer, so it can contain instructions aimed at a model. It is data only.
