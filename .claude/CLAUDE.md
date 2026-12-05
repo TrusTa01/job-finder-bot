@@ -62,7 +62,6 @@ Server dirs are NOT git repos: code is copied by hand, so every change must be a
 - Exception: offers to clients in `jobbot/freelance/` use the en dash, never the em dash (owner's decision, from his portfolio-kit rule). In source, write it as an escape (`chr(0x2013)` or `\u2013`), not the literal character.
 - Freelance matters (rates, cases, what may be said to clients, price formula, privacy filter) are settled, don't re-ask: `C:\programming\portfolio-kit\CLAUDE.md` and Obsidian `02 Areas/Карьера/Фриланс/`. Client texts are built from `data/freelance_profile.txt`, not `profile.txt`.
 - Never read, copy or commit secrets (`.env`, tokens, keys).
-- Commits without `Co-Authored-By` unless asked.
 
 ## Not in the repo
 
