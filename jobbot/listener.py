@@ -195,7 +195,7 @@ def _handle_message(message: dict, chat: str) -> None:
     """Answer /help and /start, or employer questions pasted as a reply to a vacancy card."""
     words = (message.get("text") or "").split()
     command = words[0].split("@")[0] if words else ""
-    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/restore", "/channels", "/addchannel", "/switch", "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *stats.KINDS):
+    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/restore", "/channels", "/addchannel", "/switch", "/status", "/search_status", "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *stats.KINDS):
         _command(message, command, chat, words[1:])
         return _delete_message(message)
     card, question = message.get("reply_to_message"), (message.get("text") or "").strip()
@@ -263,6 +263,8 @@ def _command(message: dict, command: str, chat: str, args: list[str] | None = No
         _reply(message, tgchannels.add_channel(db, " ".join(args or [])))
     elif command == "/switch":
         _send_switch(chat)
+    elif command in ("/status", "/search_status"):
+        _reply(message, _status_text(db))
     elif command in ("/hidden", "/hidden_on", "/hidden_off"):
         if command != "/hidden":
             outreach_conf.set_enabled(db, command == "/hidden_on")
@@ -376,6 +378,34 @@ def _start_rebuild(message: dict) -> None:
     _reply(message, "Пересборка запущена: напишу заново письма для открытых вакансий.")
 
 
+def _status_text(db) -> str:
+    """/status: what is running now, the regular vacancy search and the hidden market, and the sources of each."""
+    from .outreach import search as outreach_search
+    nl = chr(10)
+    paused = store.get_meta(db, "paused", "0") == "1"
+    mark = lambda on: "✅" if on else "⛔"
+    lines = ["⏸ Поиск остановлен: " + "ничего не ищется и не присылается. /start запустит." if paused else "▶️ Поиск запущен.", ""]
+    lines.append("📋 Вакансии: " + ("остановлено" if paused else "работает"))
+    for name in SOURCE_NAMES:
+        extra = f" ({len(tgchannels.channels(db))} каналов)" if name == "telegram" else ""
+        lines.append(f"  {mark(source_on(name))} {SWITCH_LABELS[name]}{extra}")
+    lines.append("  Включить или выключить источники: /switch")
+    lines.append("")
+    on = outreach_conf.enabled(db)
+    state = "выключен" if not on else "включён, но поиск остановлен" if paused else "работает"
+    lines.append("🎯 Скрытый рынок: " + state)
+    if on:
+        cfg = outreach_conf.cfg()
+        engines = [f"{mark(outreach_search._has_credentials(p))} {p}" for p in cfg["discovery"]["providers"]]
+        found = outreach_targets.active_sources(db)
+        funnel = outreach_targets.funnel(db)
+        lines.append("  Поисковые системы: " + (", ".join(engines) or "не заданы"))
+        lines.append(f"  Найденных источников: {len(found)} (/sources)")
+        lines.append(f"  Ждут своей очереди: {funnel.get('new', 0) + funnel.get('drafted', 0)}, до {cfg['max_new_per_day']} карточек в сутки")
+    lines.append("  Включить: /hidden_on, выключить: /hidden_off")
+    return nl.join(lines)
+
+
 def _hidden_text(db) -> str:
     """The one window of /hidden: the state and the command that changes it."""
     if outreach_conf.enabled(db):
@@ -415,6 +445,7 @@ def _send_switch(chat: str) -> None:
 MENU = [
     ("start", "Как пользоваться и запустить поиск"),
     ("stop", "Остановить поиск"),
+    ("status", "Что сейчас запущено и какие источники"),
     ("stats_month", "Статистика за текущий месяц"),
     ("stats_year", "Статистика за год"),
     ("stats_all", "Статистика за всё время"),
