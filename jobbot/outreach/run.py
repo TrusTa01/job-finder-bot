@@ -121,12 +121,16 @@ def main() -> None:
     if not conf.terms():
         raise SystemExit("outreach.profile_terms is empty in config.yaml: say what you do, for example [flutter, dart]")
 
-    found = discover.find(db, force=args.force_find)
+    waiting = db.execute("SELECT COUNT(*) FROM targets WHERE status IN ('new','drafted')").fetchone()[0]
+    if waiting >= limits.queue_max(db):  # the queue is long enough: no search and no page triage until it shrinks
+        found, processed = {"skipped": "queue full"}, {"skipped": "queue full"}
+    else:
+        found = discover.find(db, force=args.force_find)
+        processed = discover.process(db, int(conf.cfg()["discovery"]["max_pages_per_run"]))
     if found.get("queries") and not found.get("hits"):
         alerts.problem(db, "outreach_search", "поиск скрытого рынка не вернул результатов: проверьте ключ поиска в .env (YANDEX_SEARCH_API_KEY) и баланс в Yandex Cloud.")
     elif found.get("hits"):
         alerts.recovered(db, "outreach_search", "поиск скрытого рынка работает.")
-    processed = discover.process(db, int(conf.cfg()["discovery"]["max_pages_per_run"]))
     cards = work_cards(db, profile, send=not args.no_notify)
     reminders = 0 if args.no_notify else send_followups(db)
     if not args.no_notify:

@@ -6,7 +6,8 @@ from . import store
 from .filters import CFG
 
 # limit name -> the meta key that keeps the value set in the chat
-KEYS = {"cards": "limit_cards", "hidden": "limit_hidden", "budget": "limit_budget"}
+KEYS = {"cards": "limit_cards", "hidden": "limit_hidden", "budget": "limit_budget", "queue": "limit_queue"}
+QUEUE_DAYS = 14  # by default the queue holds this many days of cards
 
 
 def _chat_value(db, name: str):
@@ -32,6 +33,12 @@ def hidden_per_day(db) -> int:
     return int(conf.cfg()["max_new_per_day"])
 
 
+def queue_max(db) -> int:
+    """How many found companies may wait for a card: the search and the page triage pause when the queue is this long."""
+    value = _chat_value(db, "queue")
+    return value if value is not None else max(20, hidden_per_day(db) * QUEUE_DAYS)
+
+
 def budget_usd(db) -> float:
     """LLM spending per rolling 24 hours, in US dollars."""
     value = _chat_value(db, "budget")
@@ -53,7 +60,8 @@ def set_limit(db, name: str, text: str) -> str | None:
             return "Расход на ИИ: от 0.1 до 20 долларов в сутки."
         store.set_meta(db, KEYS[name], f"{number:g}")
         return None
-    if number != int(number) or not 1 <= number <= 200:
-        return "Нужно целое число от 1 до 200."
+    top = 2000 if name == "queue" else 200
+    if number != int(number) or not 1 <= number <= top:
+        return f"Нужно целое число от 1 до {top}."
     store.set_meta(db, KEYS[name], str(int(number)))
     return None

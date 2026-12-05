@@ -380,8 +380,8 @@ def _start_rebuild(message: dict) -> None:
     _reply(message, "Пересборка запущена: напишу заново письма для открытых вакансий.")
 
 
-LIMIT_COMMANDS = ("/limits", "/limit_cards", "/limit_hidden", "/limit_budget")
-LIMIT_NAMES = {"/limit_cards": "cards", "/limit_hidden": "hidden", "/limit_budget": "budget"}
+LIMIT_COMMANDS = ("/limits", "/limit_cards", "/limit_hidden", "/limit_queue", "/limit_budget")
+LIMIT_NAMES = {"/limit_cards": "cards", "/limit_hidden": "hidden", "/limit_queue": "queue", "/limit_budget": "budget"}
 
 
 def _limits_text(db) -> str:
@@ -390,6 +390,7 @@ def _limits_text(db) -> str:
         "Лимиты (скользящие 24 часа):",
         f"📋 Вакансии: {str(cards) + ' карточек' if cards else 'без лимита'}. Изменить: /limit_cards 12, выключить: /limit_cards off",
         f"🎯 Скрытый рынок: {limits.hidden_per_day(db)} новых карточек. Изменить: /limit_hidden 25",
+        f"📥 Очередь скрытого рынка: до {limits.queue_max(db)} целей, потом поиск ждёт. Изменить: /limit_queue 100",
         f"💲 Расход на ИИ: ${limits.budget_usd(db):g}. Изменить: /limit_budget 1.5",
     ])
 
@@ -426,7 +427,10 @@ def _status_text(db) -> str:
         funnel = outreach_targets.funnel(db)
         lines.append("  Поисковые системы: " + (", ".join(engines) or "не заданы"))
         lines.append(f"  Найденных источников: {len(found)} (/sources)")
-        lines.append(f"  Ждут своей очереди: {funnel.get('new', 0) + funnel.get('drafted', 0)}, до {limits.hidden_per_day(db)} карточек в сутки")
+        waiting = funnel.get("new", 0) + funnel.get("drafted", 0)
+        lines.append(f"  Ждут своей очереди: {waiting} из {limits.queue_max(db)}, до {limits.hidden_per_day(db)} карточек в сутки")
+        if waiting >= limits.queue_max(db):
+            lines.append("  Очередь полная: новые компании не ищутся, пока она не уменьшится.")
     lines.append("  Включить: /hidden_on, выключить: /hidden_off")
     return nl.join(lines)
 
@@ -474,6 +478,7 @@ MENU = [
     ("limits", "Лимиты карточек и расхода на ИИ"),
     ("limit_cards", "Лимит карточек вакансий в сутки: /limit_cards 12"),
     ("limit_hidden", "Лимит карточек скрытого рынка: /limit_hidden 25"),
+    ("limit_queue", "Максимум целей в очереди скрытого рынка: /limit_queue 100"),
     ("limit_budget", "Лимит расхода на ИИ в долларах: /limit_budget 1.5"),
     ("stats_month", "Статистика за текущий месяц"),
     ("stats_year", "Статистика за год"),
