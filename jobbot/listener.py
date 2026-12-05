@@ -195,7 +195,7 @@ def _handle_message(message: dict, chat: str) -> None:
     """Answer /help and /start, or employer questions pasted as a reply to a vacancy card."""
     words = (message.get("text") or "").split()
     command = words[0].split("@")[0] if words else ""
-    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/restore", "/channels", "/addchannel", "/switch", *HIDDEN_COMMANDS, *stats.KINDS):
+    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/restore", "/channels", "/addchannel", "/switch", "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *stats.KINDS):
         _command(message, command, chat, words[1:])
         return _delete_message(message)
     card, question = message.get("reply_to_message"), (message.get("text") or "").strip()
@@ -263,8 +263,10 @@ def _command(message: dict, command: str, chat: str, args: list[str] | None = No
         _reply(message, tgchannels.add_channel(db, " ".join(args or [])))
     elif command == "/switch":
         _send_switch(chat)
-    elif command == "/hidden":
-        if args and args[0].lower() in ("on", "off"):
+    elif command in ("/hidden", "/hidden_on", "/hidden_off"):
+        if command != "/hidden":
+            outreach_conf.set_enabled(db, command == "/hidden_on")
+        elif args and args[0].lower() in ("on", "off"):  # the old form keeps working
             outreach_conf.set_enabled(db, args[0].lower() == "on")
         _show_hidden(db, chat)
     elif command in HIDDEN_COMMANDS:
@@ -286,10 +288,10 @@ def _hidden_command(db, command: str, args: list[str]) -> str:
         if sub in ("on", "off"):
             outreach_conf.set_enabled(db, sub == "on")
             return ("Скрытый рынок включён: бот ищет студии и компании сам и присылает карточки с готовым сообщением." if sub == "on"
-                    else "Скрытый рынок выключен: поиск, расходы и карточки остановлены. /hidden on включит снова.")
+                    else "Скрытый рынок выключен: поиск, расходы и карточки остановлены. /hidden_on включит снова.")
         if outreach_conf.enabled(db):
-            return "Скрытый рынок" + chr(10) + "Статус: ✅ включён" + chr(10) + chr(10) + "Бот ищет компании сам и присылает карточки с готовым сообщением." + chr(10) + chr(10) + "Выключить: /hidden off"
-        return "Скрытый рынок" + chr(10) + "Статус: ⛔ выключен" + chr(10) + chr(10) + "Поиск компаний и расходы остановлены." + chr(10) + chr(10) + "Включить: /hidden on"
+            return "Скрытый рынок" + chr(10) + "Статус: ✅ включён" + chr(10) + chr(10) + "Бот ищет компании сам и присылает карточки с готовым сообщением." + chr(10) + chr(10) + "Выключить: /hidden_off"
+        return "Скрытый рынок" + chr(10) + "Статус: ⛔ выключен" + chr(10) + chr(10) + "Поиск компаний и расходы остановлены." + chr(10) + chr(10) + "Включить: /hidden_on"
     if command == "/targets":
         funnel = outreach_targets.funnel(db)
         if not funnel:
@@ -379,10 +381,10 @@ def _hidden_text(db) -> str:
     if outreach_conf.enabled(db):
         return ("Скрытый рынок" + chr(10) + "Статус: Включён ✅" + chr(10) + chr(10)
                 + "Бот ищет компании сам и присылает карточки с готовым сообщением." + chr(10) + chr(10)
-                + "Выключить: /hidden off")
+                + "Выключить: /hidden_off")
     return ("Скрытый рынок" + chr(10) + "Статус: Выключен ❌" + chr(10) + chr(10)
             + "Поиск компаний и расходы остановлены." + chr(10) + chr(10)
-            + "Включить: /hidden on")
+            + "Включить: /hidden_on")
 
 
 def _show_hidden(db, chat: str) -> None:
@@ -423,7 +425,9 @@ MENU = [
     ("channels", "Каналы, которые проверяет бот"),
     ("switch", "Включить или выключить источники поиска"),
     ("addchannel", "Добавить канал: /addchannel имя"),
-    ("hidden", "Скрытый рынок: /hidden on или off"),
+    ("hidden", "Скрытый рынок: состояние"),
+    ("hidden_on", "Скрытый рынок: включить"),
+    ("hidden_off", "Скрытый рынок: выключить"),
     ("targets", "Скрытый рынок: воронка"),
     ("followups", "Скрытый рынок: ждём ответа"),
     ("addtarget", "Скрытый рынок: добавить сайт: /addtarget адрес"),
