@@ -8,14 +8,14 @@ import argparse
 import sys
 from datetime import datetime, timezone
 
-from . import alerts, getmatch, habr, hh, llm, notify, stats, store, tgchannels, trudvsem
+from . import alerts, getmatch, habr, hh, limits, llm, notify, stats, store, tgchannels, trudvsem
 from .filters import CFG, NEEDS_DESCRIPTION, evaluate, in_office_city, priority_after_screen, source_on, sources_problem
 from .settings import PROFILE_PATH
 
 
 def cap_reached(db) -> bool:
-    """limits.max_cards_per_day is set and that many cards went out in the last 24 hours (not set = no cap)."""
-    cap = int(CFG["limits"].get("max_cards_per_day") or 0)
+    """The daily card cap (/limit_cards or limits.max_cards_per_day) is set and that many cards went out in the last 24 hours."""
+    cap = limits.cards_per_day(db)
     return bool(cap) and store.cards_last_day(db) >= cap
 
 
@@ -104,12 +104,12 @@ def main() -> None:
             break  # leave the rest unseen so the next run picks them up
         if not args.no_notify and cap_reached(db):
             break  # daily card cap: no LLM spend on vacancies that could not be sent now; they wait unseen
-        budget = CFG["limits"].get("daily_llm_budget_usd", 0.5)
+        budget = limits.budget_usd(db)
         if store.spend_last_day(db) >= budget:
             alerts.problem(
                 db, "budget",
                 f"достигнут суточный лимит расходов на ИИ (${budget:.2f} за 24 часа), разбор вакансий приостановлен "
-                "до снижения расхода. Лимит меняется в config.yaml (limits.daily_llm_budget_usd).",
+                "до снижения расхода. Лимит меняется командой /limit_budget.",
             )
             break
         processed += 1  # every vacancy sent to the LLM counts toward --limit

@@ -1,8 +1,8 @@
 """Shared step for the secondary sources (Habr, GetMatch, Telegram channels):
 LLM screening, a draft letter, storage and the Telegram report. hh.ru has its own loop in run.py.
 """
-from . import llm, notify, store
-from .filters import CFG, in_office_city, place_ok, priority_after_screen
+from . import limits, llm, notify, store
+from .filters import in_office_city, place_ok, priority_after_screen
 from .settings import PROFILE_PATH
 
 SENT, DROPPED, SAVED, RETRY, BUDGET = "sent", "dropped", "saved", "retry", "budget"
@@ -31,7 +31,7 @@ def handle(db, profile: str, entry: dict, description: str, direct_message: bool
     if original:
         store.save_vacancy(db, entry, "duplicate", desc_hash=desc_hash, reason=f"репост {original}")
         return DROPPED  # the same text already came from another site, before any LLM call
-    if store.spend_last_day(db) >= CFG["limits"].get("daily_llm_budget_usd", 0.5):
+    if store.spend_last_day(db) >= limits.budget_usd(db):
         return BUDGET
     try:
         decision, usage = llm.screen(profile, entry, description)

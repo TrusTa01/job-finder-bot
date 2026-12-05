@@ -7,8 +7,7 @@ import sys
 import time
 from datetime import datetime
 
-from .. import alerts, candidates, llm, notify, store
-from ..filters import CFG
+from .. import alerts, candidates, limits, llm, notify, store
 from . import conf, discover, targets
 
 DIGEST_EVERY_SECONDS = 24 * 3600
@@ -24,8 +23,8 @@ def work_cards(db, profile: str, send: bool) -> dict:
             break
         targets.mark_returned(db, row["id"], message_id)
         out["returned"] += 1
-    room = int(cfg["max_new_per_day"]) - targets.new_cards_today(db)
-    budget = CFG["limits"].get("daily_llm_budget_usd", 0.5)
+    room = limits.hidden_per_day(db) - targets.new_cards_today(db)
+    budget = limits.budget_usd(db)
     for row in db.execute("SELECT * FROM targets WHERE status IN ('new','drafted') ORDER BY id").fetchall():
         if room <= 0:
             break
@@ -82,10 +81,10 @@ def send_digest(db) -> None:
     count = lambda where: db.execute(f"SELECT COUNT(*) FROM targets WHERE {where}", (last,)).fetchone()[0]
     waiting = db.execute("SELECT COUNT(*) FROM targets WHERE status IN ('new','drafted')").fetchone()[0]
     lines = [f"🎯 Скрытый рынок за сутки: найдено компаний {count('first_seen>?')}, карточек отправлено {count('notified_at>?')}, ждут своей очереди {waiting}."]
-    cap = int(conf.cfg()["max_new_per_day"])
+    cap = limits.hidden_per_day(db)
     if waiting and targets.new_cards_today(db) >= cap:
         free_at = datetime.fromtimestamp(targets.next_slot_at(db), alerts.MSK).strftime("%H:%M")
-        lines.append(f"Лимит {cap} карточек в сутки исчерпан, следующая придёт после {free_at} МСК (outreach.max_new_per_day в config.yaml).")
+        lines.append(f"Лимит {cap} карточек в сутки исчерпан, следующая придёт после {free_at} МСК (меняется командой /limit_hidden).")
     month, price = time.strftime("%Y-%m", time.gmtime()), float(conf.cfg()["discovery"].get("price_per_query_rub") or 0)
     for provider in conf.cfg()["discovery"]["providers"]:
         day, in_month = _counter(db, f"outreach_q_{provider}_since_digest"), _counter(db, f"outreach_q_{provider}_{month}")

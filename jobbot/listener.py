@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 import requests
 
-from . import candidates, getmatch, habr, hh, llm, notify, settings, stats, store, tgchannels, trudvsem
+from . import candidates, getmatch, habr, hh, limits, llm, notify, settings, stats, store, tgchannels, trudvsem
 from .filters import CFG, SOURCE_NAMES, WORK_FORMATS, set_source, source_on
 from .outreach import conf as outreach_conf, targets as outreach_targets
 from .settings import ROOT
@@ -195,14 +195,14 @@ def _handle_message(message: dict, chat: str) -> None:
     """Answer /help and /start, or employer questions pasted as a reply to a vacancy card."""
     words = (message.get("text") or "").split()
     command = words[0].split("@")[0] if words else ""
-    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/restore", "/channels", "/addchannel", "/switch", "/status", "/search_status", "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *stats.KINDS):
+    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/restore", "/channels", "/addchannel", "/switch", "/status", "/search_status", *LIMIT_COMMANDS, "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *stats.KINDS):
         _command(message, command, chat, words[1:])
         return _delete_message(message)
     card, question = message.get("reply_to_message"), (message.get("text") or "").strip()
     if str(message["chat"]["id"]) != chat or not card or not question or not (card.get("from") or {}).get("is_bot"):
         return
     db = store.connect()
-    if store.spend_last_day(db) >= CFG["limits"].get("daily_llm_budget_usd", 0.5):
+    if store.spend_last_day(db) >= limits.budget_usd(db):
         return _reply(message, "Суточный лимит расходов на ИИ исчерпан, ответ будет позже.")
     profile = candidates.load_profile()
     if not profile:
@@ -265,6 +265,8 @@ def _command(message: dict, command: str, chat: str, args: list[str] | None = No
         _send_switch(chat)
     elif command in ("/status", "/search_status"):
         _reply(message, _status_text(db))
+    elif command in LIMIT_COMMANDS:
+        _reply(message, _limit_command(db, command, args or []))
     elif command in ("/hidden", "/hidden_on", "/hidden_off"):
         if command != "/hidden":
             outreach_conf.set_enabled(db, command == "/hidden_on")
@@ -378,6 +380,31 @@ def _start_rebuild(message: dict) -> None:
     _reply(message, "Пересборка запущена: напишу заново письма для открытых вакансий.")
 
 
+LIMIT_COMMANDS = ("/limits", "/limit_cards", "/limit_hidden", "/limit_budget")
+LIMIT_NAMES = {"/limit_cards": "cards", "/limit_hidden": "hidden", "/limit_budget": "budget"}
+
+
+def _limits_text(db) -> str:
+    cards = limits.cards_per_day(db)
+    where = lambda name: "задан в чате" if limits.is_from_chat(db, name) else "из config.yaml"
+    return chr(10).join([
+        "Лимиты (скользящие 24 часа):",
+        f"📋 Вакансии: {cards if cards else 'без лимита'} карточек, {where('cards')}. Изменить: /limit_cards 12, выключить: /limit_cards off",
+        f"🎯 Скрытый рынок: {limits.hidden_per_day(db)} новых карточек, {where('hidden')}. Изменить: /limit_hidden 25",
+        f"💲 Расход на ИИ: ${limits.budget_usd(db):g}, {where('budget')}. Изменить: /limit_budget 1.5",
+        "Вернуть значение из config.yaml: добавить reset, например /limit_cards reset.",
+    ])
+
+
+def _limit_command(db, command: str, args: list[str]) -> str:
+    if command == "/limits":
+        return _limits_text(db)
+    if not args:
+        return "Напишите значение, например " + command + (" off" if command == "/limit_cards" else " 10") + ". Текущие лимиты: /limits."
+    error = limits.set_limit(db, LIMIT_NAMES[command], args[0])
+    return error + " Пример: " + command + " 10" if error else "Готово." + chr(10) + _limits_text(db)
+
+
 def _status_text(db) -> str:
     """/status: what is running now, the regular vacancy search and the hidden market, and the sources of each."""
     from .outreach import search as outreach_search
@@ -401,7 +428,7 @@ def _status_text(db) -> str:
         funnel = outreach_targets.funnel(db)
         lines.append("  Поисковые системы: " + (", ".join(engines) or "не заданы"))
         lines.append(f"  Найденных источников: {len(found)} (/sources)")
-        lines.append(f"  Ждут своей очереди: {funnel.get('new', 0) + funnel.get('drafted', 0)}, до {cfg['max_new_per_day']} карточек в сутки")
+        lines.append(f"  Ждут своей очереди: {funnel.get('new', 0) + funnel.get('drafted', 0)}, до {limits.hidden_per_day(db)} карточек в сутки")
     lines.append("  Включить: /hidden_on, выключить: /hidden_off")
     return nl.join(lines)
 
@@ -446,6 +473,10 @@ MENU = [
     ("start", "Как пользоваться и запустить поиск"),
     ("stop", "Остановить поиск"),
     ("status", "Что сейчас запущено и какие источники"),
+    ("limits", "Лимиты карточек и расхода на ИИ"),
+    ("limit_cards", "Лимит карточек вакансий в сутки: /limit_cards 12"),
+    ("limit_hidden", "Лимит карточек скрытого рынка: /limit_hidden 25"),
+    ("limit_budget", "Лимит расхода на ИИ в долларах: /limit_budget 1.5"),
     ("stats_month", "Статистика за текущий месяц"),
     ("stats_year", "Статистика за год"),
     ("stats_all", "Статистика за всё время"),
