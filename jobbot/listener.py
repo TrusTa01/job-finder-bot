@@ -440,7 +440,7 @@ def _start_rebuild(message: dict, args: list[str]) -> None:
     count = None
     if args:
         if not (args[0].isdigit() and 0 < int(args[0]) <= 500):
-            return _reply(message, "Напишите /rebuild, чтобы пересобрать все открытые вакансии, или /rebuild 7, чтобы только 7 последних.")
+            return _reply(message, "Напишите /rebuild, чтобы пересобрать все открытые вакансии, или /rebuild 7, чтобы только 7 последних вакансий и 7 последних целей скрытого рынка.")
         count = int(args[0])
     db = store.connect()
     last = int(store.get_meta(db, "rebuild_started", "0"))
@@ -453,7 +453,7 @@ def _start_rebuild(message: dict, args: list[str]) -> None:
         log.write(f"--- {datetime.now().isoformat(timespec='seconds')} {' '.join(command[2:])}\n")
         subprocess.Popen(command, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
     if count:
-        _reply(message, f"Пересборка запущена: {min(count, open_now)} последних открытых вакансий из {open_now}. Скрытый рынок не трогаю.")
+        _reply(message, f"Пересборка запущена: {min(count, open_now)} последних открытых вакансий (из {open_now}) и до {count} последних целей скрытого рынка.")
     else:
         _reply(message, f"Пересборка запущена для всех открытых вакансий ({open_now}) и целей скрытого рынка. Это долго: десятки минут. Только последние: /rebuild 7.")
 
