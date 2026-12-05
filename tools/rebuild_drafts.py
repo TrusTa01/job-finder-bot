@@ -65,12 +65,13 @@ def _rebuild_targets(db, profile: str, dry_run: bool, last: int | None = None) -
     card only gets the new text and goes out in the usual daily flow."""
     rows = db.execute("SELECT * FROM targets WHERE status IN ('drafted', 'notified') AND (pitch <> '' OR mail_pitch <> '') ORDER BY id").fetchall()
     if last:
-        rows = rows[-last:]  # newest N targets (the list is oldest first)
+        # newest N targets whose card is already in the chat: a target still in the queue would be rewritten with nothing to see
+        rows = [r for r in rows if r["status"] == "notified"][-last:]
     print(f"targets to rebuild: {len(rows)}")
     if dry_run:
-        return 0, 0
+        return 0, 0, 0
     cfg = conf.cfg()
-    done = failed = 0
+    done = failed = quiet = 0
     for row in rows:
         if store.spend_last_day(db) >= CFG["limits"].get("daily_llm_budget_usd", 0.5):
             print("stopped: daily LLM budget reached")
@@ -93,13 +94,14 @@ def _rebuild_targets(db, profile: str, dry_run: bool, last: int | None = None) -
         targets.set_pitch(db, row["id"], pitch, variant, subject, mail_pitch)
         done += 1
         if not was_sent:
+            quiet += 1  # only the text changed: the card has not been sent yet and comes in the usual daily flow
             continue
         _retire_old_card(row)
         fresh = targets.get(db, row["id"])
         message_id = notify.send_card("🔄 <i>Обновлено: сообщение написано заново по новым правилам</i>\n\n" + notify.format_target(fresh), markup=notify.target_markup(row["id"]), parse_mode="HTML")
         if message_id is not None:
             targets.mark_returned(db, row["id"], message_id)
-    return done, failed
+    return done, failed, quiet
 
 
 def _single_run():
@@ -147,9 +149,9 @@ def main() -> None:
     rejected = [r for r in rows if _rejected_now(r)]
     rows = [r for r in rows if not _rejected_now(r)]
     print(f"drafts to rebuild: {len(rows)}, to remove (rejected by the current config): {len(rejected)}")
-    t_done = t_failed = 0
+    t_done = t_failed = t_quiet = 0
     if whole:
-        t_done, t_failed = _rebuild_targets(db, profile, args.dry_run, args.last)
+        t_done, t_failed, t_quiet = _rebuild_targets(db, profile, args.dry_run, args.last)
     if args.dry_run:
         return
     for row in rejected:
@@ -186,7 +188,8 @@ def main() -> None:
     print(f"rebuilt: {done}, failed: {failed}")
     if whole:
         notify.send(
-            f"Пересборка готова: вакансий обновлено {done}, не удалось {failed}; скрытый рынок обновлено {t_done}, не удалось {t_failed}; "
+            f"Пересборка готова: вакансий обновлено {done}, не удалось {failed}; скрытый рынок обновлено {t_done}, не удалось {t_failed}"
+            + (f" (из них {t_quiet} ещё не отправлялись: у них новый текст, карточка придёт в обычном порядке)" if t_quiet else "") + "; "
             f"убрано по текущим критериям {len(rejected)} (вернуть: /restore). "
             "Карточки старше 48 часов Telegram не даёт удалить: вместо них стоит короткая отметка."
         )
