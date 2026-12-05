@@ -436,14 +436,14 @@ def _rebuild_running() -> bool:
 def _start_rebuild(message: dict, args: list[str]) -> None:
     """/rebuild: write the drafts again for vacancies without ✅ or ✕ (tools/rebuild_drafts.py), in a separate process.
 
-    /rebuild rebuilds every open vacancy and the hidden-market targets; /rebuild 7 only the 7 newest vacancies.
+    /rebuild rebuilds every open vacancy and the hidden-market targets; /rebuild 7 only the 7 newest vacancies (no targets).
     The listener only starts it and answers; the rebuild reports its result to the chat itself. A second start is refused
     while a rebuild is running (and for 5 minutes after a start), so repeated taps cannot send the cards twice.
     """
     count = None
     if args:
         if not (args[0].isdigit() and 0 < int(args[0]) <= 500):
-            return _reply(message, "Напишите /rebuild, чтобы пересобрать все открытые вакансии, или /rebuild 7, чтобы только 7 последних вакансий и 7 последних целей скрытого рынка.")
+            return _reply(message, "Напишите /rebuild, чтобы пересобрать все открытые вакансии, или /rebuild 7, чтобы только 7 последних вакансий.")
         count = int(args[0])
     db = store.connect()
     last = int(store.get_meta(db, "rebuild_started", "0"))
@@ -456,7 +456,7 @@ def _start_rebuild(message: dict, args: list[str]) -> None:
         log.write(f"--- {datetime.now().isoformat(timespec='seconds')} {' '.join(command[2:])}\n")
         subprocess.Popen(command, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
     if count:
-        _reply(message, f"Пересборка запущена: {min(count, open_now)} последних открытых вакансий (из {open_now}) и до {count} последних целей скрытого рынка.")
+        _reply(message, f"Пересборка запущена: {min(count, open_now)} последних открытых вакансий (из {open_now}). Скрытый рынок не трогаю.")
     else:
         _reply(message, f"Пересборка запущена для всех открытых вакансий ({open_now}) и целей скрытого рынка. Это долго: десятки минут. Только последние: /rebuild 7.")
 

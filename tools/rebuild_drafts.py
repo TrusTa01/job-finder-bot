@@ -8,7 +8,7 @@ Usage (on the server, from the project folder):
     python -m tools.rebuild_drafts --dry-run      # how many drafts would be rebuilt, nothing sent
     python -m tools.rebuild_drafts                # rebuild and send
     python -m tools.rebuild_drafts --ids hh-id1 tg:channel/12   # only these vacancy ids (targets are skipped)
-    python -m tools.rebuild_drafts --last 7       # the 7 newest vacancies and the 7 newest hidden-market targets
+    python -m tools.rebuild_drafts --last 7       # only the 7 newest open vacancies (hidden-market targets are left alone)
     python -m tools.rebuild_drafts --days 3       # only vacancies first seen in the last 3 days
 Every vacancy without a ✅ or ✕ counts as still open, including ones you simply ignored; the new card asks about it again.
 --days keeps old unanswered ones from coming back.
@@ -59,14 +59,11 @@ def _rejected_now(row) -> bool:
     return row["stack"] == "devops" or _has(title, CFG["stop_roles_keywords"])
 
 
-def _rebuild_targets(db, profile: str, dry_run: bool, last: int | None = None) -> tuple[int, int]:
+def _rebuild_targets(db, profile: str, dry_run: bool) -> tuple[int, int, int]:
     """Hidden-market targets the user has not written to: draft the chat message and the e-mail letter again.
     A target whose card was already sent gets a new card (the old one is removed); a target still waiting for its
     card only gets the new text and goes out in the usual daily flow."""
     rows = db.execute("SELECT * FROM targets WHERE status IN ('drafted', 'notified') AND (pitch <> '' OR mail_pitch <> '') ORDER BY id").fetchall()
-    if last:
-        # newest N targets whose card is already in the chat: a target still in the queue would be rewritten with nothing to see
-        rows = [r for r in rows if r["status"] == "notified"][-last:]
     print(f"targets to rebuild: {len(rows)}")
     if dry_run:
         return 0, 0, 0
@@ -123,7 +120,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="only count the drafts, call nothing")
     parser.add_argument("--ids", nargs="*", help="rebuild only these vacancy ids")
-    parser.add_argument("--last", type=int, help="rebuild only the N newest open vacancies and the N newest hidden-market targets")
+    parser.add_argument("--last", type=int, help="rebuild only the N newest open vacancies (hidden-market targets are left alone)")
     parser.add_argument("--days", type=int, help="rebuild only vacancies first seen in the last N days (older ones you never answered stay as they are)")
     args = parser.parse_args()
 
@@ -145,13 +142,14 @@ def main() -> None:
         rows = [r for r in rows if r["first_seen"] >= time.time() - args.days * 86400]
     if args.last:
         rows = rows[-args.last:]  # the list is oldest first
-    whole = not args.ids  # targets are rebuilt too (the N newest with --last) and the summary goes to the chat
+    whole = not args.ids  # the summary goes to the chat
+    targets_too = whole and not args.last  # hidden-market targets are rebuilt only in a full rebuild
     rejected = [r for r in rows if _rejected_now(r)]
     rows = [r for r in rows if not _rejected_now(r)]
     print(f"drafts to rebuild: {len(rows)}, to remove (rejected by the current config): {len(rejected)}")
     t_done = t_failed = t_quiet = 0
-    if whole:
-        t_done, t_failed, t_quiet = _rebuild_targets(db, profile, args.dry_run, args.last)
+    if targets_too:
+        t_done, t_failed, t_quiet = _rebuild_targets(db, profile, args.dry_run)
     if args.dry_run:
         return
     for row in rejected:
@@ -186,7 +184,9 @@ def main() -> None:
             store.mark_notified(db, row["id"], message_id)
         done += 1
     print(f"rebuilt: {done}, failed: {failed}")
-    if whole:
+    if whole and args.last:
+        notify.send(f"Пересборка готова: вакансий обновлено {done}, не удалось {failed}. Карточки старше 48 часов Telegram не даёт удалить: вместо них стоит короткая отметка.")
+    elif whole:
         notify.send(
             f"Пересборка готова: вакансий обновлено {done}, не удалось {failed}; скрытый рынок обновлено {t_done}, не удалось {t_failed}"
             + (f" (из них {t_quiet} ещё не отправлялись: у них новый текст, карточка придёт в обычном порядке)" if t_quiet else "") + "; "
