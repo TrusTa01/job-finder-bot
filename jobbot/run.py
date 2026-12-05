@@ -47,7 +47,7 @@ def main() -> None:
         for row in store.due_later(db):  # Позже ⏳: the snoozed card comes back
             if cap_reached(db):
                 break
-            message_id = notify.send_card(notify.format_vacancy(row), row["id"])
+            message_id = notify.send_card(notify.format_vacancy(row), row["id"], parse_mode="HTML")
             if message_id is None:
                 break
             store.mark_notified(db, row["id"], message_id)
@@ -55,7 +55,7 @@ def main() -> None:
         for row in db.execute("SELECT * FROM vacancies WHERE status='ready' ORDER BY first_seen").fetchall():
             if cap_reached(db):
                 break  # the rest stays 'ready' and goes out when the 24-hour window frees a slot
-            message_id = notify.send_card(notify.format_vacancy(row), row["id"])
+            message_id = notify.send_card(notify.format_vacancy(row), row["id"], parse_mode="HTML")
             if message_id is None:
                 break  # Telegram is unreachable, try again next run
             store.mark_notified(db, row["id"], message_id)
@@ -129,8 +129,7 @@ def main() -> None:
             store.log_usage(db, *usage)
             fit = decision.get("fit", "no")
             issue = decision.get("location_or_schedule_issue", "")
-            if llm.suspicious(description):
-                decision["reason"] = (decision.get("reason") or "") + " ⚠ В тексте вакансии есть фраза, адресованная ИИ: проигнорирована."
+            flag = llm.injection_flag(description)
             if in_office_city((v.get("area") or {}).get("name", "")):
                 issue = ""  # same city: the time difference does not apply
             if fit == "no":
@@ -147,12 +146,12 @@ def main() -> None:
             continue
         store.save_vacancy(
             db, v, "ready", priority_after_screen(fit, decision.get("required_grade"), issue), fit=fit, reason=decision.get("reason"),
-            issue=issue, grade=decision.get("required_grade"), stack=decision.get("stack"), letter=letter, desc_hash=desc_hash,
+            issue=issue, flag=flag, grade=decision.get("required_grade"), stack=decision.get("stack"), letter=letter, desc_hash=desc_hash,
         )
         counts["ready"] += 1
         if not args.no_notify:
             row = db.execute("SELECT * FROM vacancies WHERE id=?", (v["id"],)).fetchone()
-            message_id = notify.send_card(notify.format_vacancy(row), v["id"])
+            message_id = notify.send_card(notify.format_vacancy(row), v["id"], parse_mode="HTML")
             if message_id is not None:
                 store.mark_notified(db, v["id"], message_id)
                 counts["sent"] += 1

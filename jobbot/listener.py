@@ -411,7 +411,7 @@ def _restore(message: dict, args: list[str]) -> None:
         db.execute("UPDATE vacancies SET status='notified', dismissed_at=NULL WHERE id=?", (vacancy_id,))
         db.commit()
         fresh = db.execute("SELECT * FROM vacancies WHERE id=?", (vacancy_id,)).fetchone()
-        message_id = notify.send_card("ВОЗВРАЩЕНО: карточка снова в работе\n\n" + notify.format_vacancy(fresh), vacancy_id)
+        message_id = notify.send_card("↩️ <i>Возвращено: карточка снова в работе</i>\n\n" + notify.format_vacancy(fresh), vacancy_id, parse_mode="HTML")
         if message_id is not None:
             store.mark_notified(db, vacancy_id, message_id)
             done += 1

@@ -33,8 +33,8 @@ def format_order(row, returned: bool = False) -> str:
     if row["attach_note"]:
         out += ["", f"📎 <b>Файлы заказчика:</b> {_e(row['attach_note'])}"]
     if row["price_min"]:
-        out += ["", f"💰 <b>Вилка:</b> {money(row['price_min'])} – {money(row['price_max'])} ₽ "
-                    f"<i>(оценка {row['hours_min']:g}–{row['hours_max']:g} ч, по формуле, проверьте)</i>"]
+        out += ["", f"💰 <b>Вилка:</b> {money(row['price_min'])} - {money(row['price_max'])} ₽ "
+                    f"<i>(оценка {row['hours_min']:g}-{row['hours_max']:g} ч, по формуле, проверьте)</i>"]
     if row["hidden"]:
         items = [x.strip() for x in str(row["hidden"]).split(";") if x.strip()]
         out += ["", "🧩 <b>Может понадобиться дополнительно:</b>"] + [f"• {_e(x)}" for x in items]

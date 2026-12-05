@@ -15,7 +15,7 @@ class CardTests(unittest.TestCase):
     def test_layout(self):
         text = card.format_order(row())
         for part in ("🛒 <b>Kwork</b> · бот или Mini App", "<b>Бот для магазина</b>", "💵 бюджет заказчика 8 000 ₽", "⏱ срок 5 дн.", "🟢 Подходит",
-                     "💰 <b>Вилка:</b> 14 500 – 21 000 ₽", "• Админка", "• Хостинг и домен", "❓ <b>Вопрос заказчику:</b>", "<pre>Здравствуйте! Сделаю бота.</pre>"):
+                     "💰 <b>Вилка:</b> 14 500 - 21 000 ₽", "• Админка", "• Хостинг и домен", "❓ <b>Вопрос заказчику:</b>", "<pre>Здравствуйте! Сделаю бота.</pre>"):
             self.assertIn(part, text)
 
     def test_outside_text_is_escaped(self):

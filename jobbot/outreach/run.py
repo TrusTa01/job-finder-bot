@@ -18,7 +18,7 @@ def work_cards(db, profile: str, send: bool) -> dict:
     out = {"drafted": 0, "sent": 0, "returned": 0}
     cfg = conf.cfg()
     for row in targets.due_later(db) if send else []:  # snoozed cards come back on top of the daily cap
-        message_id = notify.send_card(notify.format_target(row, returned=True), markup=notify.target_markup(row["id"]))
+        message_id = notify.send_card(notify.format_target(row, returned=True), markup=notify.target_markup(row["id"]), parse_mode="HTML")
         if message_id is None:
             break
         targets.mark_returned(db, row["id"], message_id)
@@ -50,7 +50,7 @@ def work_cards(db, profile: str, send: bool) -> dict:
         room -= 1
         if not send:
             continue
-        message_id = notify.send_card(notify.format_target(row), markup=notify.target_markup(row["id"]))
+        message_id = notify.send_card(notify.format_target(row), markup=notify.target_markup(row["id"]), parse_mode="HTML")
         if message_id is None:
             break  # Telegram is unreachable: the draft stays and goes out next pass
         targets.mark_notified(db, row["id"], message_id)
@@ -61,7 +61,7 @@ def work_cards(db, profile: str, send: bool) -> dict:
 def send_followups(db) -> int:
     sent = 0
     for row in targets.due_followups(db):
-        if notify.send_card(notify.format_target(row, reminder=True), markup=notify.target_markup(row["id"], "sent")) is None:
+        if notify.send_card(notify.format_target(row, reminder=True), markup=notify.target_markup(row["id"], "sent"), parse_mode="HTML") is None:
             break
         targets.mark_followup_sent(db, row["id"])
         sent += 1

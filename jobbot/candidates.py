@@ -37,8 +37,7 @@ def handle(db, profile: str, entry: dict, description: str, direct_message: bool
         decision, usage = llm.screen(profile, entry, description)
         store.log_usage(db, *usage)
         fit, issue = decision.get("fit", "no"), decision.get("location_or_schedule_issue", "")
-        if llm.suspicious(description):
-            decision["reason"] = (decision.get("reason") or "") + " ⚠ В тексте вакансии есть фраза, адресованная ИИ: проигнорирована."
+        flag = llm.injection_flag(description)
         if in_office_city((entry.get("area") or {}).get("name", "")):
             issue = ""  # same city: the time difference does not apply
         if fit == "no":
@@ -49,11 +48,11 @@ def handle(db, profile: str, entry: dict, description: str, direct_message: bool
     except RuntimeError:
         return RETRY  # not saved, so the next check retries it
     store.save_vacancy(
-        db, entry, "ready", priority_after_screen(fit, decision.get("required_grade"), issue), fit=fit, reason=decision.get("reason"), issue=issue,
+        db, entry, "ready", priority_after_screen(fit, decision.get("required_grade"), issue), fit=fit, reason=decision.get("reason"), issue=issue, flag=flag,
         stack=decision.get("stack"), letter=letter, snippet=snippet, desc_hash=desc_hash,
     )
     row = db.execute("SELECT * FROM vacancies WHERE id=?", (entry["id"],)).fetchone()
-    message_id = notify.send_card(notify.format_vacancy(row), entry["id"])
+    message_id = notify.send_card(notify.format_vacancy(row), entry["id"], parse_mode="HTML")
     if message_id is not None:
         store.mark_notified(db, entry["id"], message_id)
         return SENT

@@ -5,7 +5,7 @@ import time
 
 import requests
 
-from . import settings
+from . import cards, settings
 from .filters import CFG, resume_checklist
 
 STACK_WORD = CFG.get("stack_word") or "стек"  # the word before the field on the card: стек for IT, сфера for others
@@ -114,16 +114,8 @@ def send_card(text: str, vacancy_id: str | None = None, markup: dict | None = No
 
 
 def format_telegram_post(row) -> str:
-    stack = STACK_LABELS.get(row["stack"], "")
-    lines = [
-        f"Telegram @{row['employer']}: {row['name']}",
-        f"Оценка: {row['fit']}" + (f" · {STACK_WORD}: {stack}" if stack else ""),
-        f"{row['reason']}",
-    ]
-    if row["issue"]:
-        lines.append(f"Внимание: {row['issue']}")
-    lines += ["", f"Пост: {row['snippet']}", "", "Сообщение автору (отправьте в личные или по контактам из поста):", row["letter"], "", row["url"]]
-    return "\n".join(lines) + resume_checklist(row)
+    """A channel post card as HTML (send with parse_mode="HTML"); the layout lives in cards.py."""
+    return cards.telegram_post(row, STACK_WORD, STACK_LABELS.get(row["stack"], ""), resume_checklist(row))
 
 
 CONTACT_TOKENS = {"[TELEGRAM]": "telegram", "[PHONE]": "phone", "[WHATSAPP]": "whatsapp", "[EMAIL]": "email"}
@@ -189,14 +181,6 @@ def fill_contacts(text: str) -> str:
     return text
 
 
-def form_answers(row) -> str:
-    """Warning and the basic answers for vacancies whose response has a questionnaire."""
-    if not row["has_test"]:
-        return ""
-    lines = ready_answers()
-    return "\n\n⚠ При отклике будет анкета. Базовые ответы для копирования:\n" + lines
-
-
 TARGET_KINDS = {"studio": "студия", "outstaff": "аутстафф", "agency": "агентство", "product": "продуктовая компания"}
 PITCH_VARIANTS = {"staff": "штат или удалёнка", "contract": "контракт или аутстафф", "later": "оставить контакт на будущее"}
 
@@ -211,24 +195,8 @@ def target_markup(target_id: int, state: str = "new") -> dict:
 
 
 def format_target(row, reminder: bool = False, returned: bool = False) -> str:
-    kind = TARGET_KINDS.get(row["kind"], row["kind"] or "")
-    head = f"🎯 Скрытый рынок: {row['name']} ({kind})"
-    if returned:
-        head = "↩️ Вы отложили эту компанию, возвращаю карточку.\n\n" + head
-    if reminder:
-        head = f"⏰ Напоминание: вы писали {row['name']}, ответа в базе нет. Если не ответили, можно написать ещё раз коротко.\n\n" + head
-    about = " ".join(p for p in (row["stack_hint"], row["summary"]) if p)
-    person = ", ".join(p for p in (row["contact_name"], row["contact_role"]) if p)
-    contact = row["contact_value"] or f"не найден: /setcontact {row['id']} @username или почта"
-    lines = [head]
-    if about:
-        lines.append(about)
-    lines += [f"Сайт: {row['site']}", f"Контакт: {contact}" + (f" ({person})" if person else ""), f"Вариант: {PITCH_VARIANTS.get(row['pitch_variant'], row['pitch_variant'] or '')}"]
-    if row["pitch"]:
-        lines += ["", "Сообщение в Telegram:" if row["mail_pitch"] else "Сообщение:", row["pitch"]]
-    if row["mail_pitch"]:
-        lines += ["", "Письмо на почту:", f"Тема: {row['subject']}", "", row["mail_pitch"]]
-    return "\n".join(lines)
+    """A hidden-market card as HTML (send with parse_mode="HTML"); the layout lives in cards.py."""
+    return cards.target(row, TARGET_KINDS.get(row["kind"], row["kind"] or ""), PITCH_VARIANTS.get(row["pitch_variant"], row["pitch_variant"] or ""), reminder, returned)
 
 
 def order_markup(order_id: int, url: str, state: str = "new") -> dict:
@@ -250,20 +218,7 @@ def format_order(row, returned: bool = False) -> str:
 
 
 def format_vacancy(row) -> str:
+    """A vacancy card as HTML (send with parse_mode="HTML"); the layout lives in cards.py."""
     if str(row["id"]).startswith("tg:"):
         return format_telegram_post(row)
-    priority = "приоритет обычный" if row["priority"] == "normal" else "приоритет низкий"
-    stack = STACK_LABELS.get(row["stack"], "")
-    lines = [
-        f"{row['name']}",
-        f"{row['employer']} · {row['area']} · {row['experience']}",
-        *([f"Формат: {', '.join(FORMAT_NAMES.get(x, x) for x in (row['work_format'] or '').split(',') if x)}"] if row['work_format'] else []),
-        f"Оценка: {row['fit']} ({priority})" + (f" · {STACK_WORD}: {stack}" if stack else ""),
-        f"{row['reason']}",
-    ]
-    if row["issue"]:
-        lines.append(f"Внимание: {row['issue']}")
-    if row["letter"]:
-        lines += ["", "Письмо:", row["letter"]]
-    lines += ["", row["url"]]
-    return "\n".join(lines) + resume_checklist(row) + form_answers(row)
+    return cards.vacancy(row, STACK_WORD, STACK_LABELS.get(row["stack"], ""), FORMAT_NAMES, resume_checklist(row), ready_answers() if row["has_test"] else "")

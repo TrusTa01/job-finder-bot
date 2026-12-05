@@ -64,7 +64,7 @@ def connect() -> sqlite3.Connection:
     db = sqlite3.connect(DB_PATH)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
-    for column in ("stack TEXT", "applied_at INTEGER", "snippet TEXT", "has_test INTEGER", "dismissed_at INTEGER", "message_id INTEGER", "desc_hash TEXT", "later_at INTEGER", "work_format TEXT"):  # migrations for databases created before these columns
+    for column in ("stack TEXT", "applied_at INTEGER", "snippet TEXT", "has_test INTEGER", "dismissed_at INTEGER", "message_id INTEGER", "desc_hash TEXT", "later_at INTEGER", "work_format TEXT", "flag TEXT"):  # migrations for databases created before these columns
         try:
             db.execute(f"ALTER TABLE vacancies ADD COLUMN {column}")
             db.commit()
@@ -119,6 +119,7 @@ def save_vacancy(db: sqlite3.Connection, v: dict, status: str, priority: str = "
         "fit": extra.get("fit"),
         "reason": extra.get("reason"),
         "issue": extra.get("issue"),
+        "flag": extra.get("flag"),
         "grade": extra.get("grade"),
         "stack": extra.get("stack"),
         "letter": extra.get("letter"),
