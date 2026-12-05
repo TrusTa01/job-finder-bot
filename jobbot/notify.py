@@ -224,6 +224,52 @@ def format_target(row, reminder: bool = False, returned: bool = False) -> str:
     return "\n".join(lines)
 
 
+EXCHANGE_LABELS = {"kwork": "Kwork"}
+ORDER_KINDS = {"mobile": "мобильное приложение", "bot": "бот или Mini App", "web": "веб", "other": "другое"}
+ORDER_FITS = {"yes": "подходит", "maybe": "возможно"}
+
+
+def order_markup(order_id: int, url: str, state: str = "new") -> dict:
+    """Freelance order card buttons (callback data f:<action>:<id>, handled by listener.py). After "sent" only the link stays."""
+    link = [{"text": "Открыть заказ 🔗", "url": url}]
+    if state == "sent":
+        return {"inline_keyboard": [link]}
+    return {"inline_keyboard": [
+        link,
+        [{"text": applied_label(False), "callback_data": f"f:sent:{order_id}"}, {"text": "Позже ⏳", "callback_data": f"f:later:{order_id}"}],
+        [{"text": "Неинтересно ❌", "callback_data": f"f:dead:{order_id}"}],
+    ]}
+
+
+def _money(value: int) -> str:
+    return f"{value:,}".replace(",", " ")
+
+
+def format_order(row, returned: bool = False) -> str:
+    """The card of a freelance order: the facts, the verdict, the price by the formula, and the draft bid."""
+    head = f"🛒 {EXCHANGE_LABELS.get(row['exchange'], row['exchange'])}: {row['title']}"
+    if returned:
+        head = "↩️ Вы отложили этот заказ, возвращаю карточку.\n\n" + head
+    facts = [f"бюджет заказчика {_money(row['budget'])} ₽" if row["budget"] else "бюджет не указан"]
+    facts += [f"срок {row['days']} дн."] if row["days"] else []
+    facts += [f"заказчик {row['customer']}"] if row["customer"] else []
+    lines = [head, " · ".join(facts), f"Оценка: {ORDER_FITS.get(row['fit'], row['fit'])} ({ORDER_KINDS.get(row['kind'], row['kind'] or '')})", row["reason"] or ""]
+    if row["flag"]:
+        lines.append(f"Внимание: {row['flag']}")
+    if row["attach_note"]:
+        lines.append(f"Файлы заказчика: {row['attach_note']}")
+    if row["price_min"]:
+        lines.append(f"Вилка по формуле: {_money(row['price_min'])} - {_money(row['price_max'])} ₽ (оценка {row['hours_min']:g}-{row['hours_max']:g} ч). Черновая цифра, проверьте.")
+    if row["hidden"]:
+        lines.append(f"Может понадобиться дополнительно: {row['hidden']}")
+    if row["question"]:
+        lines.append(f"Вопрос заказчику: {row['question']}")
+    if row["bid"]:
+        lines += ["", "Предложение:", row["bid"]]
+    lines += ["", row["url"]]
+    return "\n".join(lines)
+
+
 def format_vacancy(row) -> str:
     if str(row["id"]).startswith("tg:"):
         return format_telegram_post(row)

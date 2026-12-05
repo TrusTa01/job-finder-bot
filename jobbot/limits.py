@@ -6,7 +6,7 @@ from . import store
 from .filters import CFG
 
 # limit name -> the meta key that keeps the value set in the chat
-KEYS = {"cards": "limit_cards", "hidden": "limit_hidden", "budget": "limit_budget", "queue": "limit_queue"}
+KEYS = {"cards": "limit_cards", "hidden": "limit_hidden", "budget": "limit_budget", "queue": "limit_queue", "orders": "limit_orders"}
 QUEUE_DAYS = 14  # by default the queue holds this many days of cards
 
 
@@ -31,6 +31,15 @@ def hidden_per_day(db) -> int:
         return value
     from .outreach import conf  # not at import time: conf imports the same modules
     return int(conf.cfg()["max_new_per_day"])
+
+
+def orders_per_day(db) -> int:
+    """Freelance order cards per rolling 24 hours."""
+    value = _chat_value(db, "orders")
+    if value is not None:
+        return value
+    from .freelance import conf  # not at import time: conf imports the same modules
+    return int(conf.cfg()["max_cards_per_day"])
 
 
 def queue_max(db) -> int:

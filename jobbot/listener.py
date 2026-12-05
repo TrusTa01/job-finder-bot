@@ -15,6 +15,8 @@ import requests
 
 from . import candidates, getmatch, habr, hh, limits, llm, notify, settings, stats, store, tgchannels, trudvsem
 from .filters import CFG, SOURCE_NAMES, WORK_FORMATS, set_source, source_on
+from .freelance import conf as freelance_conf, orders as freelance_orders
+from .freelance.adapters import adapters as freelance_adapters
 from .outreach import conf as outreach_conf, targets as outreach_targets
 from .settings import ROOT
 from .notify import API, DISMISS, applied_label, dismiss_markup, fill_contacts, ready_answers
@@ -53,6 +55,10 @@ def _handle(callback: dict, chat: str) -> None:
             _call("editMessageText", {**target, "text": applied_label(True), "reply_markup": {"inline_keyboard": []}})
     elif data.startswith("t:"):
         _target_action(data, target)
+    elif data.startswith("f:"):
+        _order_action(data, target)
+    elif data.startswith("fx:"):
+        _freelance_switch(data[len("fx:"):], target)
     elif data.startswith("hlp:"):
         for mid in data[len("hlp:"):].split(","):
             _call("deleteMessage", {"chat_id": chat_id, "message_id": int(mid)})
@@ -100,6 +106,31 @@ def _target_action(data: str, target: dict) -> None:
             outreach_targets.mark_later(db, target_id)
         else:
             outreach_targets.set_status(db, target_id, "dead")
+        if not _call("deleteMessage", target).get("ok"):
+            _call("editMessageText", {**target, "text": "⏳ отложено" if action == "later" else "❌ убрано", "reply_markup": {"inline_keyboard": []}})
+
+
+def _order_action(data: str, target: dict) -> None:
+    """Buttons of a freelance order card: f:sent|later|dead:<order id>."""
+    parts = data.split(":")
+    if len(parts) != 3 or not parts[2].isdigit():
+        return
+    action, order_id = parts[1], int(parts[2])
+    db = store.connect()
+    row = freelance_orders.get(db, order_id)
+    if not row:
+        return
+    if row["status"] in ("sent", "dead"):  # an old copy of the card: the order has moved on
+        _call("editMessageReplyMarkup", {**target, "reply_markup": notify.order_markup(order_id, row["url"], "sent")})
+        return
+    if action == "sent":
+        freelance_orders.mark_sent(db, order_id)
+        _call("editMessageReplyMarkup", {**target, "reply_markup": notify.order_markup(order_id, row["url"], "sent")})
+    elif action in ("later", "dead"):
+        if action == "later":
+            freelance_orders.mark_later(db, order_id, int(freelance_conf.cfg()["later_hours"]))
+        else:
+            freelance_orders.update(db, order_id, status="dead")
         if not _call("deleteMessage", target).get("ok"):
             _call("editMessageText", {**target, "text": "⏳ отложено" if action == "later" else "❌ убрано", "reply_markup": {"inline_keyboard": []}})
 
@@ -176,8 +207,26 @@ def _parts(text: str, limit: int = 3800) -> list[str]:
     return parts + ([cur] if cur else [])
 
 
+def _freelance_visible(db) -> bool:
+    """The freelance section shows in the menu, /status, /limits and /help only in a copy that set it up (it is on, or has its
+    profile file). Bot copies for other people never see it."""
+    return freelance_conf.enabled(db) or freelance_conf.PROFILE_PATH.exists()
+
+
+def _freelance_help() -> tuple[str, str]:
+    """(the help block, the command lines) of the freelance section, or two empty strings when this copy does not use it."""
+    path = ROOT / "docs" / "bot-help-freelance.txt"
+    if not path.exists() or not _freelance_visible(store.connect()):
+        return "", ""
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines(keepends=True) if not line.startswith("#")]
+    block, _, commands = "".join(lines).partition("=====" + chr(10))
+    return block.strip(chr(10)) + chr(10) * 2, commands.strip(chr(10)) + chr(10)
+
+
 def _send_help(chat) -> None:
     text = HELP_PATH.read_text(encoding="utf-8").replace("{sources}", _sources_text()) if HELP_PATH.exists() else "Инструкции пока нет."
+    block, commands = _freelance_help()
+    text = text.replace("{freelance}" + chr(10) * 2, block).replace("{freelance_commands}" + chr(10), commands)
     ids = []
     for part in _parts(text):
         ids.append(_call("sendMessage", {"chat_id": chat, "text": part, "disable_web_page_preview": True})["result"]["message_id"])
@@ -195,7 +244,7 @@ def _handle_message(message: dict, chat: str) -> None:
     """Answer /help and /start, or employer questions pasted as a reply to a vacancy card."""
     words = (message.get("text") or "").split()
     command = words[0].split("@")[0] if words else ""
-    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/restore", "/channels", "/addchannel", "/switch", "/status", "/search_status", *LIMIT_COMMANDS, "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *stats.KINDS):
+    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/restore", "/channels", "/addchannel", "/switch", "/status", "/search_status", *LIMIT_COMMANDS, "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *FREELANCE_COMMANDS, *stats.KINDS):
         _command(message, command, chat, words[1:])
         return _delete_message(message)
     card, question = message.get("reply_to_message"), (message.get("text") or "").strip()
@@ -275,12 +324,17 @@ def _command(message: dict, command: str, chat: str, args: list[str] | None = No
         _show_hidden(db, chat)
     elif command in HIDDEN_COMMANDS:
         _reply(message, _hidden_command(db, command, args or []))
+    elif command in FREELANCE_COMMANDS:
+        if command != "/freelance":
+            freelance_conf.set_enabled(db, command == "/freelance_on")
+        _show_freelance(db, chat)
     else:  # an outcome: /interview or /offer
         stats.add(db, stats.KINDS[command], int(time.time()))
         _reply(message, f"Записал: {stats.KINDS[command]}.")
 
 
 HIDDEN_COMMANDS = ("/hidden", "/targets", "/followups", "/addtarget", "/setcontact", "/sources", "/removesource")
+FREELANCE_COMMANDS = ("/freelance", "/freelance_on", "/freelance_off")
 STATUS_RU = {"new": "найдено, сообщение не готово", "drafted": "сообщение готово", "notified": "карточка отправлена", "sent": "вы написали",
              "replied": "ответили", "later": "отложено", "dead": "не интересно"}
 
@@ -380,8 +434,8 @@ def _start_rebuild(message: dict) -> None:
     _reply(message, "Пересборка запущена: напишу заново письма для открытых вакансий.")
 
 
-LIMIT_COMMANDS = ("/limits", "/limit_cards", "/limit_hidden", "/limit_queue", "/limit_budget")
-LIMIT_NAMES = {"/limit_cards": "cards", "/limit_hidden": "hidden", "/limit_queue": "queue", "/limit_budget": "budget"}
+LIMIT_COMMANDS = ("/limits", "/limit_cards", "/limit_hidden", "/limit_queue", "/limit_orders", "/limit_budget")
+LIMIT_NAMES = {"/limit_cards": "cards", "/limit_hidden": "hidden", "/limit_queue": "queue", "/limit_orders": "orders", "/limit_budget": "budget"}
 
 
 def _limits_text(db) -> str:
@@ -400,6 +454,7 @@ def _limits_text(db) -> str:
         "↳ когда она полная, поиск новых компаний ждёт",
         "↳ изменить: /limit_queue 100",
         "",
+        *([f"🛒 Заказы на биржах: {limits.orders_per_day(db)} карточек в сутки", "↳ изменить: /limit_orders 20", ""] if _freelance_visible(db) else []),
         f"💲 Расход на ИИ: ${limits.budget_usd(db):g} в сутки",
         "↳ изменить: /limit_budget 1.5",
     ])
@@ -442,6 +497,16 @@ def _status_text(db) -> str:
         if waiting >= limits.queue_max(db):
             lines.append("  Очередь полная: новые компании не ищутся, пока она не уменьшится.")
     lines.append("  Включить: /hidden_on, выключить: /hidden_off")
+    if _freelance_visible(db):
+        lines.append("")
+        on = freelance_conf.enabled(db)
+        lines.append("🛒 Заказы на биржах: " + ("выключено" if not on else "включено, но поиск остановлен" if paused else "работает"))
+        if on:
+            for name, adapter in freelance_adapters().items():
+                lines.append(f"  {mark(freelance_conf.exchange_on(db, name))} {adapter.LABEL}")
+            funnel = freelance_orders.funnel(db)
+            lines.append(f"  Карточек за сутки: {freelance_orders.cards_last_day(db)} из {limits.orders_per_day(db)}, ждут своей очереди: {funnel.get('drafted', 0)}")
+        lines.append("  Меню: /freelance, включить: /freelance_on, выключить: /freelance_off")
     return nl.join(lines)
 
 
@@ -465,6 +530,43 @@ def _show_hidden(db, chat: str) -> None:
     sent = _call("sendMessage", {"chat_id": chat, "text": _hidden_text(db), "reply_markup": close})
     if sent.get("ok"):
         store.set_meta(db, "hidden_window", str(sent["result"]["message_id"]))
+
+
+def _freelance_text(db) -> str:
+    """The window of /freelance: whether the section works and what the buttons below switch."""
+    nl = chr(10)
+    if freelance_conf.enabled(db):
+        head = "Заказы на биржах" + nl + "Статус: Включено ✅" + nl + nl + "Бот следит за новыми заказами, отбирает подходящие и присылает карточку с готовым предложением. Отправляете вы."
+    else:
+        head = "Заказы на биржах" + nl + "Статус: Выключено ❌" + nl + nl + "Заказы не читаются, расходов на ИИ нет."
+    return head + nl + nl + "Кнопки ниже включают и выключают сам раздел и каждую биржу. Лимит карточек: /limit_orders."
+
+
+def _freelance_markup(db) -> dict:
+    on = freelance_conf.enabled(db)
+    rows = [[{"text": f"Раздел: {'включён ✅' if on else 'выключен ⛔'}", "callback_data": "fx:_all"}]]
+    rows += [[{"text": f"{a.LABEL} {'✅' if freelance_conf.exchange_on(db, n) else '⛔'}", "callback_data": f"fx:{n}"}] for n, a in freelance_adapters().items()]
+    return {"inline_keyboard": rows + [[{"text": "Скрыть меню ❌", "callback_data": "src:close"}]]}
+
+
+def _freelance_switch(name: str, target: dict) -> None:
+    """A button of the /freelance window: the whole section (fx:_all) or one exchange (fx:<name>) flips."""
+    db = store.connect()
+    if name == "_all":
+        freelance_conf.set_enabled(db, not freelance_conf.enabled(db))
+    elif name in freelance_adapters():
+        freelance_conf.set_exchange(db, name, not freelance_conf.exchange_on(db, name))
+    _call("editMessageText", {**target, "text": _freelance_text(db), "reply_markup": _freelance_markup(db)})
+
+
+def _show_freelance(db, chat: str) -> None:
+    """Replaces the previous /freelance window with a new one, so only the current state stays in the chat."""
+    old = store.get_meta(db, "freelance_window", "")
+    if old:
+        _call("deleteMessage", {"chat_id": chat, "message_id": int(old)})
+    sent = _call("sendMessage", {"chat_id": chat, "text": _freelance_text(db), "reply_markup": _freelance_markup(db)})
+    if sent.get("ok"):
+        store.set_meta(db, "freelance_window", str(sent["result"]["message_id"]))
 
 
 SWITCH_LABELS = {"hh": "hh.ru", "habr": "Habr Career", "getmatch": "GetMatch", "trudvsem": "Работа в России", "telegram": "Telegram-каналы"}
@@ -511,12 +613,19 @@ MENU = [
     ("removesource", "Скрытый рынок: убрать источник: /removesource номер"),
     ("help", "Инструкция"),
 ]
+FREELANCE_MENU = [  # added to the menu only in a copy that uses the section (see _freelance_visible)
+    ("freelance", "Заказы на биржах: меню"),
+    ("freelance_on", "Заказы на биржах: включить"),
+    ("freelance_off", "Заказы на биржах: выключить"),
+    ("limit_orders", "Лимит карточек заказов в сутки: /limit_orders 20"),
+]
 
 
 def _announce(chat: str) -> None:
     """On the first start of a bot copy: register the command menu and send the instruction once."""
-    _call("setMyCommands", {"commands": [{"command": c, "description": d} for c, d in MENU]})
     db = store.connect()
+    menu = [*MENU[:-1], *(FREELANCE_MENU if _freelance_visible(db) else []), MENU[-1]]  # /help stays last
+    _call("setMyCommands", {"commands": [{"command": c, "description": d} for c, d in menu]})
     if store.get_meta(db, "help_sent", "0") != "1":
         _send_help(chat)
         store.set_meta(db, "help_sent", "1")

@@ -37,6 +37,19 @@ CREATE TABLE IF NOT EXISTS targets (
     first_seen INTEGER NOT NULL, notified_at INTEGER, message_id INTEGER,
     sent_at INTEGER, follow_up_at INTEGER, follow_up_sent INTEGER, note TEXT
 );
+-- Orders from freelance exchanges (Kwork and others). See jobbot/freelance/.
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT UNIQUE NOT NULL,      -- <exchange>:<id on the exchange>
+    exchange TEXT, title TEXT, text TEXT, url TEXT, customer TEXT, category TEXT,
+    budget INTEGER, days INTEGER, created INTEGER,
+    status TEXT NOT NULL,          -- filtered | skipped | new | drafted | notified | sent | later | dead | expired
+    fit TEXT, kind TEXT, reason TEXT, question TEXT, hidden TEXT, flag TEXT,
+    hours_min REAL, hours_max REAL, price_min INTEGER, price_max INTEGER,
+    bid TEXT,
+    files TEXT, attach_note TEXT, attach_text TEXT,   -- the customer's files (JSON), what became of them, the text read from them
+    first_seen INTEGER NOT NULL, notified_at INTEGER, message_id INTEGER, sent_at INTEGER, later_at INTEGER
+);
 -- Pages and channels the outreach discovery found on its own (status active | removed by the user).
 CREATE TABLE IF NOT EXISTS found_sources (
     key TEXT PRIMARY KEY, kind TEXT, name TEXT, url TEXT,

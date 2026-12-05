@@ -137,6 +137,24 @@ A separate pass with its own cron line, lock and log, so it never slows the vaca
 
 It writes only to `data/outreach.log`. Costs: the search (Yandex bills per request, so `outreach.discovery.max_queries_per_day` is 30 by default; check the first days' charges in the Yandex Cloud billing page. The cheaper deferred mode, `yandex_mode: async`, answered "unknown service" for the author's account, hence sync is the default) and a few cents of DeepSeek per day, counted in the same `daily_llm_budget_usd`.
 
+### Freelance orders (Kwork), optional
+
+A third section for work on exchanges instead of a job: the bot reads new orders, screens them against a separate profile and sends a card with a price range and a draft bid. It never writes to an exchange: Kwork's order list is public and needs no login, and you answer the customer by hand. Own cron line, lock and log:
+
+```
+*/5 * * * * /home/bot/job-autofinder/deploy/run_freelance.sh
+```
+
+1. `chmod +x deploy/run_freelance.sh`. Install the line with `bash deploy/install_cron.sh <linux-user> freelance` (without the second word the script leaves the freelance line alone).
+2. Write `data/freelance_profile.txt`: what you sell, rates, cases, what not to say (see `docs/freelance_profile.example.txt`). It is separate from `data/profile.txt`, which is written for a job search.
+3. Optional `freelance:` block in `config.yaml` (see `config.example.yaml`): categories, minimum budget, rates.
+4. Preview: `python -m tools.freelance_scan` lists what the exchange returns and what the filter drops, sending nothing; `--llm 3` also screens three orders and writes bids (costs a few cents).
+5. Switch on in the chat with `/freelance_on`. Restart the listener after copying the code.
+
+Customers' files (optional). Kwork lets a file be downloaded only when logged in, so the bot needs the session of a **separate bot account** (not your main one): log in to Kwork in a browser **through the proxy the server will use** (`PROXY_URL=socks5://user:pass@host:port` in `.env`), because the session is tied to the address and browser; put the request's `Cookie` header into `.env` as `KWORK_COOKIE=...` and its `User-Agent` header as `KWORK_USER_AGENT=...` (renew it when the bot reports that the login stopped working). Files are downloaded only for orders that passed the filter, at most 3 per order, up to 5 MB, only docx, pdf, txt, md, csv, from kwork.ru. Each is scanned with ClamAV first; a file that is infected or could not be scanned is never read. Then its text goes to the model as customer data. Setup on the server: `apt install clamav` (no daemon), `pip install pypdf` in the venv for pdf. If the server's IP is blocked by the ClamAV CDN (freshclam answers 403), disable `clamav-freshclam` and update through a SOCKS5 proxy: put `PROXY_URL=socks5://user:pass@host:port` into `.env`, `apt install proxychains4`, write `/etc/clamav/proxychains.conf` (root:clamav, mode 640) and run `freshclam` as the clamav user under `proxychains4 -q -f /etc/clamav/proxychains.conf` from a cron line (`/etc/cron.d/clamav-update`, every 4 hours; the CDN allows one request an hour). A leftover `freshclam.dat` from a blocked attempt keeps freshclam from trying again: move it aside. Without a proxy, `bash tools/push_clamav_db.sh` run on another computer every few days does the same. One scan takes about 17 seconds and 1 GB of memory.
+
+The pass runs from 06:00 to 16:59 Moscow time. It writes only to `data/freelance.log`. To add an exchange, write one adapter in `jobbot/freelance/adapters/` that returns `Order` objects and list it in `adapters()`; the filter, screening, cards and switches are shared. Unit tests (parser, filter, price formula): `python -m unittest discover -s tests -t .`.
+
 ## 8. The ✕ button (optional, recommended)
 
 Every message carries a ✕ button that deletes it. A small service listens for button presses (long polling, about 30 MB of memory). Install it as root, after editing `User=` and the two paths in `deploy/jobbot-listener.service` for your Linux user:
