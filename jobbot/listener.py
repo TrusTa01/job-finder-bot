@@ -387,11 +387,21 @@ LIMIT_NAMES = {"/limit_cards": "cards", "/limit_hidden": "hidden", "/limit_queue
 def _limits_text(db) -> str:
     cards = limits.cards_per_day(db)
     return chr(10).join([
-        "Лимиты (скользящие 24 часа):",
-        f"📋 Вакансии: {str(cards) + ' карточек' if cards else 'без лимита'}. Изменить: /limit_cards 12, выключить: /limit_cards off",
-        f"🎯 Скрытый рынок: {limits.hidden_per_day(db)} новых карточек. Изменить: /limit_hidden 25",
-        f"📥 Очередь скрытого рынка: до {limits.queue_max(db)} целей, потом поиск ждёт. Изменить: /limit_queue 100",
-        f"💲 Расход на ИИ: ${limits.budget_usd(db):g}. Изменить: /limit_budget 1.5",
+        "Лимиты (скользящие 24 часа)",
+        "",
+        "📋 Вакансии: " + (f"{cards} карточек в сутки" if cards else "без лимита"),
+        "↳ изменить: /limit_cards 12",
+        "↳ выключить: /limit_cards off",
+        "",
+        f"🎯 Скрытый рынок: {limits.hidden_per_day(db)} новых карточек в сутки",
+        "↳ изменить: /limit_hidden 25",
+        "",
+        f"📥 Очередь скрытого рынка: до {limits.queue_max(db)} компаний",
+        "↳ когда она полная, поиск новых компаний ждёт",
+        "↳ изменить: /limit_queue 100",
+        "",
+        f"💲 Расход на ИИ: ${limits.budget_usd(db):g} в сутки",
+        "↳ изменить: /limit_budget 1.5",
     ])
 
 
