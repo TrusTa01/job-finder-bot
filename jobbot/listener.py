@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 import requests
 
-from . import candidates, getmatch, habr, hh, limits, llm, notify, settings, stats, store, tgchannels, trudvsem
+from . import candidates, getmatch, habr, hh, limits, llm, notify, redraw, settings, stats, store, tgchannels, trudvsem
 from .filters import CFG, SOURCE_NAMES, WORK_FORMATS, set_source, source_on
 from .freelance import conf as freelance_conf, orders as freelance_orders
 from .freelance.adapters import adapters as freelance_adapters
@@ -249,7 +249,7 @@ def _handle_message(message: dict, chat: str) -> None:
     """Answer /help and /start, or employer questions pasted as a reply to a vacancy card."""
     words = (message.get("text") or "").split()
     command = words[0].split("@")[0] if words else ""
-    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/restore", "/channels", "/addchannel", "/switch", "/status", "/search_status", *LIMIT_COMMANDS, "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *FREELANCE_COMMANDS, *stats.KINDS):
+    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/redraw", "/restore", "/channels", "/addchannel", "/switch", "/status", "/search_status", *LIMIT_COMMANDS, "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *FREELANCE_COMMANDS, *stats.KINDS):
         _command(message, command, chat, words[1:])
         return _delete_message(message)
     card, question = message.get("reply_to_message"), (message.get("text") or "").strip()
@@ -309,6 +309,10 @@ def _command(message: dict, command: str, chat: str, args: list[str] | None = No
         _reply(message, stats.all_time(db))
     elif command == "/rebuild":
         _start_rebuild(message, args or [])
+    elif command == "/redraw":
+        _reply(message, "Перерисовываю карточки в чате, это займёт около минуты.")
+        done = redraw.redraw_all(db)
+        _reply(message, "Готово: " + (", ".join(f"{k} {v}" for k, v in done.items()) if done else "карточек для перерисовки нет") + ".")
     elif command == "/restore":
         _restore(message, args or [])
     elif command == "/channels":
@@ -676,6 +680,7 @@ MENU = [
     ("interview", "Записать собеседование"),
     ("offer", "Записать оффер"),
     ("rebuild", "Написать письма заново для открытых вакансий"),
+    ("redraw", "Перерисовать карточки в новом оформлении"),
     ("restore", "Вернуть последние убранные карточки: /restore 3"),
     ("channels", "Каналы, которые проверяет бот (убрать кнопкой)"),
     ("switch", "Включить или выключить источники поиска"),
