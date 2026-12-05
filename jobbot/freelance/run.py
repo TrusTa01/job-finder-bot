@@ -109,7 +109,7 @@ def screen_new(db, profile: str, cfg: dict) -> dict:
         flags = []
         if llm.suspicious(row["text"]) or llm.suspicious(order.get("attach_text") or ""):
             flags.append("в тексте заказа есть фраза, обращённая к ИИ; бот её не выполнял")
-        check = " ".join(str(verdict.get("check") or "").split())[:200]
+        check = " ".join(str(verdict.get("check") or "").split())[:200].rstrip(". ")
         if check:
             flags.append(f"заказчик просит в отклике: {check}. Это проверка внимательности, впиши сам, бот этого не делал")
         flags += [problem + ": уберите это перед отправкой" for problem in guard.bid_problems(bid, f"{row['title']} {row['text']}")]
