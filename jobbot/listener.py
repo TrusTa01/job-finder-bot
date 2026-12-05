@@ -59,6 +59,8 @@ def _handle(callback: dict, chat: str) -> None:
         _order_action(data, target)
     elif data.startswith("fx:"):
         _freelance_switch(data[len("fx:"):], target)
+    elif data == "rb:cancel":
+        _rebuild_cancel(target)
     elif data.startswith("ch:del:"):
         _channel_remove(data[len("ch:del:"):], target)
     elif data.startswith("hlp:"):
@@ -456,9 +458,24 @@ def _start_rebuild(message: dict, args: list[str]) -> None:
         log.write(f"--- {datetime.now().isoformat(timespec='seconds')} {' '.join(command[2:])}\n")
         subprocess.Popen(command, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
     if count:
-        _reply(message, f"Пересборка запущена: {min(count, open_now)} последних открытых вакансий (из {open_now}). Скрытый рынок не трогаю.")
+        text = f"Пересборка запущена: {min(count, open_now)} последних открытых вакансий (из {open_now}). Скрытый рынок не трогаю."
     else:
-        _reply(message, f"Пересборка запущена для всех открытых вакансий ({open_now}) и целей скрытого рынка. Это долго: десятки минут. Только последние: /rebuild 7.")
+        text = f"Пересборка запущена для всех открытых вакансий ({open_now}) и целей скрытого рынка. Это долго: десятки минут. Только последние: /rebuild 7."
+    # the cancel button; the rebuild removes it when it ends (it finds this message by the id kept in meta)
+    sent = _call("sendMessage", {"chat_id": message["chat"]["id"], "text": text,
+                                 "reply_markup": {"inline_keyboard": [[{"text": "Отменить пересборку ❌", "callback_data": "rb:cancel"}]]}})
+    if sent.get("ok"):
+        store.set_meta(db, "rebuild_msg", str(sent["result"]["message_id"]))
+
+
+def _rebuild_cancel(target: dict) -> None:
+    """The cancel button of a rebuild: leaves a flag file; the rebuild stops after the card it is writing and reports what it did."""
+    if _rebuild_running():
+        (ROOT / "data" / "rebuild.cancel").write_text("1")
+        text = "Отмена принята: пересборка остановится после карточки, которую пишет сейчас. Итог придёт сообщением."
+    else:
+        text = "Пересборка уже не идёт."
+    _call("editMessageText", {**target, "text": text, "reply_markup": {"inline_keyboard": []}})
 
 
 LIMIT_COMMANDS = ("/limits", "/limit_cards", "/limit_hidden", "/limit_queue", "/limit_orders", "/limit_budget")

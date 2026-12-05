@@ -70,6 +70,8 @@ def _rebuild_targets(db, profile: str, dry_run: bool) -> tuple[int, int, int]:
     cfg = conf.cfg()
     done = failed = quiet = 0
     for row in rows:
+        if _cancelled():
+            break
         if store.spend_last_day(db) >= CFG["limits"].get("daily_llm_budget_usd", 0.5):
             print("stopped: daily LLM budget reached")
             break
@@ -101,6 +103,25 @@ def _rebuild_targets(db, profile: str, dry_run: bool) -> tuple[int, int, int]:
     return done, failed, quiet
 
 
+CANCEL = settings.DATA_DIR / "rebuild.cancel"   # the "Отменить" button of the chat writes this file; the loops stop between two cards
+
+
+def _cancelled() -> bool:
+    return CANCEL.exists()
+
+
+def _close_cancel_button() -> None:
+    """The message with the cancel button is edited to have no buttons once the run is over (its id is kept in meta by the listener)."""
+    try:
+        db = store.connect()
+        message_id = store.get_meta(db, "rebuild_msg", "")
+        if message_id:
+            notify.call_api("editMessageReplyMarkup", {"chat_id": settings.get("TELEGRAM_CHAT_ID"), "message_id": int(message_id), "reply_markup": {"inline_keyboard": []}})
+            store.set_meta(db, "rebuild_msg", "")
+    except Exception:
+        pass  # a stale button is harmless: pressing it says the rebuild is over
+
+
 def _single_run():
     """Only one rebuild at a time: two at once rewrite and delete each other's cards and pay the model twice.
     Returns the open lock file (keep it alive until the end of the run), or None when another rebuild holds the lock."""
@@ -128,6 +149,8 @@ def main() -> None:
     if lock is None and not args.dry_run:
         print("another rebuild is already running: this one does nothing")
         return
+    if not args.dry_run:
+        CANCEL.unlink(missing_ok=True)  # a flag left from an earlier run must not stop this one
     db = store.connect()
     profile = candidates.load_profile()
     if not profile:
@@ -163,6 +186,8 @@ def main() -> None:
     cache = hh.load_cache()
     done = failed = 0
     for row in rows:
+        if _cancelled():
+            break
         if store.spend_last_day(db) >= CFG["limits"].get("daily_llm_budget_usd", 0.5):
             print("stopped: daily LLM budget reached")
             break
@@ -184,7 +209,9 @@ def main() -> None:
             store.mark_notified(db, row["id"], message_id)
         done += 1
     print(f"rebuilt: {done}, failed: {failed}")
-    if whole and args.last:
+    if _cancelled():
+        notify.send(f"Пересборка отменена: вакансий обновлено {done}" + (f", скрытый рынок обновлено {t_done}" if targets_too else "") + ". Остальные остались как были.")
+    elif whole and args.last:
         notify.send(f"Пересборка готова: вакансий обновлено {done}, не удалось {failed}. Карточки старше 48 часов Telegram не даёт удалить: вместо них стоит короткая отметка.")
     elif whole:
         notify.send(
@@ -196,4 +223,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        _close_cancel_button()
