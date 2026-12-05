@@ -1,6 +1,6 @@
 """Limits the user changes from the chat (/limits, /limit_cards, /limit_hidden, /limit_budget).
 
-A value set in the chat is kept in meta and wins over config.yaml; "reset" removes it and the config value applies again.
+A value set in the chat is kept in meta and wins over config.yaml, which stays the default until the first change.
 """
 from . import store
 from .filters import CFG
@@ -38,16 +38,9 @@ def budget_usd(db) -> float:
     return value if value is not None else float(CFG["limits"].get("daily_llm_budget_usd", 0.5))
 
 
-def is_from_chat(db, name: str) -> bool:
-    return _chat_value(db, name) is not None
-
-
 def set_limit(db, name: str, text: str) -> str | None:
     """Apply the user's text to one limit. Returns an error message, or None when the limit was changed."""
     word = text.strip().lower().replace(",", ".")
-    if word in ("reset", "сброс", "config"):
-        store.set_meta(db, KEYS[name], "")
-        return None
     if name == "cards" and word in ("off", "нет", "выкл", "0"):
         store.set_meta(db, KEYS[name], "0")
         return None

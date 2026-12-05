@@ -386,13 +386,11 @@ LIMIT_NAMES = {"/limit_cards": "cards", "/limit_hidden": "hidden", "/limit_budge
 
 def _limits_text(db) -> str:
     cards = limits.cards_per_day(db)
-    where = lambda name: "задан в чате" if limits.is_from_chat(db, name) else "из config.yaml"
     return chr(10).join([
         "Лимиты (скользящие 24 часа):",
-        f"📋 Вакансии: {cards if cards else 'без лимита'} карточек, {where('cards')}. Изменить: /limit_cards 12, выключить: /limit_cards off",
-        f"🎯 Скрытый рынок: {limits.hidden_per_day(db)} новых карточек, {where('hidden')}. Изменить: /limit_hidden 25",
-        f"💲 Расход на ИИ: ${limits.budget_usd(db):g}, {where('budget')}. Изменить: /limit_budget 1.5",
-        "Вернуть значение из config.yaml: добавить reset, например /limit_cards reset.",
+        f"📋 Вакансии: {str(cards) + ' карточек' if cards else 'без лимита'}. Изменить: /limit_cards 12, выключить: /limit_cards off",
+        f"🎯 Скрытый рынок: {limits.hidden_per_day(db)} новых карточек. Изменить: /limit_hidden 25",
+        f"💲 Расход на ИИ: ${limits.budget_usd(db):g}. Изменить: /limit_budget 1.5",
     ])
 
 
