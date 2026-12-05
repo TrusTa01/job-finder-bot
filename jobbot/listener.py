@@ -303,7 +303,7 @@ def _command(message: dict, command: str, chat: str, args: list[str] | None = No
     elif command == "/stats_all":
         _reply(message, stats.all_time(db))
     elif command == "/rebuild":
-        _start_rebuild(message)
+        _start_rebuild(message, args or [])
     elif command == "/restore":
         _restore(message, args or [])
     elif command == "/channels":
@@ -417,21 +417,45 @@ def _restore(message: dict, args: list[str]) -> None:
             done += 1
 
 
-def _start_rebuild(message: dict) -> None:
+def _rebuild_running() -> bool:
+    """True while another rebuild holds the lock (tools/rebuild_drafts.py takes it for the whole run)."""
+    try:
+        import fcntl
+        with open(ROOT / "data" / "rebuild.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    except (ImportError, OSError):
+        return False
+
+
+def _start_rebuild(message: dict, args: list[str]) -> None:
     """/rebuild: write the drafts again for vacancies without ✅ or ✕ (tools/rebuild_drafts.py), in a separate process.
 
-    The listener only starts it and answers; the rebuild reports its result to the chat itself. A second start within
-    5 minutes is refused, so repeated taps cannot send the cards twice.
+    /rebuild rebuilds every open vacancy and the hidden-market targets; /rebuild 7 only the 7 newest vacancies.
+    The listener only starts it and answers; the rebuild reports its result to the chat itself. A second start is refused
+    while a rebuild is running (and for 5 minutes after a start), so repeated taps cannot send the cards twice.
     """
+    count = None
+    if args:
+        if not (args[0].isdigit() and 0 < int(args[0]) <= 500):
+            return _reply(message, "Напишите /rebuild, чтобы пересобрать все открытые вакансии, или /rebuild 7, чтобы только 7 последних.")
+        count = int(args[0])
     db = store.connect()
     last = int(store.get_meta(db, "rebuild_started", "0"))
-    if time.time() - last < 5 * 60:
-        return _reply(message, "Пересборка уже идёт или запускалась недавно.")
+    if time.time() - last < 5 * 60 or _rebuild_running():
+        return _reply(message, "Пересборка уже идёт или запускалась недавно. Дождитесь сообщения «Пересборка готова».")
+    open_now = db.execute("SELECT COUNT(*) FROM vacancies WHERE letter IS NOT NULL AND letter <> '' AND applied_at IS NULL AND status IN ('ready', 'notified')").fetchone()[0]
     store.set_meta(db, "rebuild_started", str(int(time.time())))
+    command = [sys.executable, "-m", "tools.rebuild_drafts"] + (["--last", str(count)] if count else [])
     with open(ROOT / "data" / "rebuild.log", "a", encoding="utf-8") as log:
-        log.write(f"--- {datetime.now().isoformat(timespec='seconds')}\n")
-        subprocess.Popen([sys.executable, "-m", "tools.rebuild_drafts"], cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
-    _reply(message, "Пересборка запущена: напишу заново письма для открытых вакансий.")
+        log.write(f"--- {datetime.now().isoformat(timespec='seconds')} {' '.join(command[2:])}\n")
+        subprocess.Popen(command, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
+    if count:
+        _reply(message, f"Пересборка запущена: {min(count, open_now)} последних открытых вакансий из {open_now}. Скрытый рынок не трогаю.")
+    else:
+        _reply(message, f"Пересборка запущена для всех открытых вакансий ({open_now}) и целей скрытого рынка. Это долго: десятки минут. Только последние: /rebuild 7.")
 
 
 LIMIT_COMMANDS = ("/limits", "/limit_cards", "/limit_hidden", "/limit_queue", "/limit_orders", "/limit_budget")

@@ -99,13 +99,33 @@ def _rebuild_targets(db, profile: str, dry_run: bool) -> tuple[int, int]:
     return done, failed
 
 
+def _single_run():
+    """Only one rebuild at a time: two at once rewrite and delete each other's cards and pay the model twice.
+    Returns the open lock file (keep it alive until the end of the run), or None when another rebuild holds the lock."""
+    try:
+        import fcntl
+    except ImportError:  # Windows: no locking, the tool is only run on the server
+        return open(settings.DATA_DIR / "rebuild.lock", "w")
+    lock = open(settings.DATA_DIR / "rebuild.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return None
+    return lock
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="only count the drafts, call nothing")
     parser.add_argument("--ids", nargs="*", help="rebuild only these vacancy ids")
+    parser.add_argument("--last", type=int, help="rebuild only the N newest open vacancies (targets are skipped)")
     parser.add_argument("--days", type=int, help="rebuild only vacancies first seen in the last N days (older ones you never answered stay as they are)")
     args = parser.parse_args()
 
+    lock = _single_run()
+    if lock is None and not args.dry_run:
+        print("another rebuild is already running: this one does nothing")
+        return
     db = store.connect()
     profile = candidates.load_profile()
     if not profile:
@@ -118,11 +138,14 @@ def main() -> None:
         rows = [r for r in rows if r["id"] in set(args.ids)]
     if args.days:
         rows = [r for r in rows if r["first_seen"] >= time.time() - args.days * 86400]
+    if args.last:
+        rows = rows[-args.last:]  # the list is oldest first
+    whole = not args.ids and not args.last  # the whole open list: targets are rebuilt too and the summary goes to the chat
     rejected = [r for r in rows if _rejected_now(r)]
     rows = [r for r in rows if not _rejected_now(r)]
     print(f"drafts to rebuild: {len(rows)}, to remove (rejected by the current config): {len(rejected)}")
     t_done = t_failed = 0
-    if not args.ids:
+    if whole:
         t_done, t_failed = _rebuild_targets(db, profile, args.dry_run)
     if args.dry_run:
         return
@@ -130,7 +153,7 @@ def main() -> None:
         store.mark_dismissed(db, row["id"])
         _retire_old_card(row, "Вакансия убрана: не подходит под текущие критерии. Вернуть: /restore.")
     if not rows and not t_done:
-        if not args.ids:
+        if whole:
             notify.send(f"Пересобирать нечего. Убрано вакансий, не подходящих под критерии: {len(rejected)}.")
         return
 
@@ -158,7 +181,7 @@ def main() -> None:
             store.mark_notified(db, row["id"], message_id)
         done += 1
     print(f"rebuilt: {done}, failed: {failed}")
-    if not args.ids:
+    if whole:
         notify.send(
             f"Пересборка готова: вакансий обновлено {done}, не удалось {failed}; скрытый рынок обновлено {t_done}, не удалось {t_failed}; "
             f"убрано по текущим критериям {len(rejected)} (вернуть: /restore). "
