@@ -59,6 +59,8 @@ def _handle(callback: dict, chat: str) -> None:
         _order_action(data, target)
     elif data.startswith("fx:"):
         _freelance_switch(data[len("fx:"):], target)
+    elif data.startswith("ch:del:"):
+        _channel_remove(data[len("ch:del:"):], target)
     elif data.startswith("hlp:"):
         for mid in data[len("hlp:"):].split(","):
             _call("deleteMessage", {"chat_id": chat_id, "message_id": int(mid)})
@@ -182,10 +184,11 @@ def _sources_text() -> str:
         regions = CFG.get("trudvsem_regions") or []
         where = f" Регионы: {', '.join(map(str, regions))}." if regions else " Вся Россия."
         lines.append(f"- Работа в России (trudvsem.ru), раз в {trudvsem.CHECK_EVERY_SECONDS // 3600} ч.{where}")
-    if source_on("telegram") and tgchannels.CHANNELS:
+    watched = tgchannels.channels(store.connect())  # config.yaml plus the chat, minus the removed ones
+    if source_on("telegram") and watched:
         lines.append(f"- Telegram-каналы, раз в {tgchannels.CHECK_EVERY_SECONDS // 3600} ч, посты не старше {tgchannels.MAX_AGE_DAYS} дней. "
                      "Только эти каналы (вместо письма бот готовит короткое личное сообщение автору поста):")
-        lines += [f"  - @{c}" for c in tgchannels.CHANNELS]
+        lines += [f"  - @{c}" for c in watched]
     if lines:
         lines.append("Другие источники бот не смотрит.")
     elif all(not source_on(n) for n in SOURCE_NAMES):
@@ -307,7 +310,7 @@ def _command(message: dict, command: str, chat: str, args: list[str] | None = No
     elif command == "/restore":
         _restore(message, args or [])
     elif command == "/channels":
-        _reply(message, "Каналы, которые проверяет бот:" + chr(10) + chr(10).join("@" + c for c in tgchannels.channels(db)))
+        _show_channels(db, chat)
     elif command == "/addchannel":
         _reply(message, tgchannels.add_channel(db, " ".join(args or [])))
     elif command == "/switch":
@@ -593,6 +596,40 @@ def _show_freelance(db, chat: str) -> None:
         store.set_meta(db, "freelance_window", str(sent["result"]["message_id"]))
 
 
+def _channels_text(db) -> str:
+    """The window of /channels: which public Telegram channels the bot reads for vacancies."""
+    nl = chr(10)
+    names = tgchannels.channels(db)
+    if not names:
+        return "📡 Telegram-каналы" + nl + nl + "Каналов нет, бот ничего не читает. Добавить: /addchannel имя."
+    return (f"📡 Telegram-каналы: {len(names)}" + nl + nl + "Бот читает их раз в несколько часов и присылает подходящие посты. "
+            "Нажмите на канал, чтобы убрать его: он не вернётся сам. Вернуть: /addchannel имя. Включить или выключить все сразу: /switch.")
+
+
+def _channels_markup(db) -> dict:
+    """One 🗑 button per channel (two to a row), then the close button. callback_data ch:del:<name>, at most 39 bytes."""
+    buttons = [{"text": f"🗑 @{c}", "callback_data": f"ch:del:{c}"} for c in tgchannels.channels(db)]
+    rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+    return {"inline_keyboard": rows + [[{"text": "Скрыть меню ❌", "callback_data": "src:close"}]]}
+
+
+def _channel_remove(name: str, target: dict) -> None:
+    """A 🗑 button of the /channels window: the channel is removed (also one from config.yaml) and the window redraws."""
+    db = store.connect()
+    tgchannels.forget_channel(db, name)
+    _call("editMessageText", {**target, "text": _channels_text(db), "reply_markup": _channels_markup(db)})
+
+
+def _show_channels(db, chat: str) -> None:
+    """Replaces the previous /channels window with a new one, so only the current list stays in the chat."""
+    old = store.get_meta(db, "channels_window", "")
+    if old:
+        _call("deleteMessage", {"chat_id": chat, "message_id": int(old)})
+    sent = _call("sendMessage", {"chat_id": chat, "text": _channels_text(db), "reply_markup": _channels_markup(db)})
+    if sent.get("ok"):
+        store.set_meta(db, "channels_window", str(sent["result"]["message_id"]))
+
+
 SWITCH_LABELS = {"hh": "hh.ru", "habr": "Habr Career", "getmatch": "GetMatch", "trudvsem": "Работа в России", "telegram": "Telegram-каналы"}
 
 
@@ -623,7 +660,7 @@ MENU = [
     ("offer", "Записать оффер"),
     ("rebuild", "Написать письма заново для открытых вакансий"),
     ("restore", "Вернуть последние убранные карточки: /restore 3"),
-    ("channels", "Каналы, которые проверяет бот"),
+    ("channels", "Каналы, которые проверяет бот (убрать кнопкой)"),
     ("switch", "Включить или выключить источники поиска"),
     ("addchannel", "Добавить канал: /addchannel имя"),
     ("hidden", "Скрытый рынок: состояние"),

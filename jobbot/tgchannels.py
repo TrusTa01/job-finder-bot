@@ -37,10 +37,17 @@ CV_POST = re.compile(r"#ищу|#резюме|#cv\b|ищу работу", re.I)
 POST = re.compile(r'data-post="([^"]+)".*?(?=data-post="|\Z)', re.S)
 
 
+def removed(db) -> set:
+    """Channels the user removed in the chat (lower case). They are skipped even when config.yaml lists them,
+    and discovery does not bring them back."""
+    return {c.lower() for c in store.get_meta(db, "removed_channels", "").split(",") if c}
+
+
 def channels(db) -> tuple:
-    """Channels from config.yaml plus the ones added in the chat with /addchannel (kept in the meta table)."""
+    """Channels from config.yaml plus the ones added in the chat with /addchannel (kept in the meta table), minus the removed ones."""
     extra = [c for c in store.get_meta(db, "extra_channels", "").split(",") if c]
-    return tuple(dict.fromkeys([*CHANNELS, *extra]))
+    gone = removed(db)
+    return tuple(c for c in dict.fromkeys([*CHANNELS, *extra]) if c.lower() not in gone)
 
 
 def add_channel(db, name: str) -> str:
@@ -50,6 +57,11 @@ def add_channel(db, name: str) -> str:
         return "Имя канала: только латинские буквы, цифры и _, от 5 символов. Пример: /addchannel some_job_channel"
     if name in channels(db):
         return f"@{name} уже в списке."
+    if name.lower() in removed(db):  # brought back after a removal: no need to check it again
+        store.set_meta(db, "removed_channels", ",".join(sorted(removed(db) - {name.lower()})))
+        if name.lower() not in {c.lower() for c in channels(db)}:
+            store.set_meta(db, "extra_channels", ",".join([*[c for c in store.get_meta(db, "extra_channels", "").split(",") if c], name]))
+        return f"Канал @{name} возвращён. Проверка по нему начнётся со следующего прохода."
     if "tgme_widget_message" not in _fetch(name):  # a real public channel shows its posts on the preview page
         return f"@{name} не открывается как публичный канал. Проверьте имя."
     extra = [c for c in store.get_meta(db, "extra_channels", "").split(",") if c] + [name]
@@ -57,16 +69,20 @@ def add_channel(db, name: str) -> str:
     return f"Канал @{name} добавлен. Проверка по нему начнётся со следующего прохода."
 
 def remember_channel(db, name: str) -> None:
-    """Add a channel that was already checked (outreach discovery does its own check)."""
+    """Add a channel that was already checked (outreach discovery does its own check). A removed channel is not brought back."""
+    if name.lower() in removed(db):
+        return
     extra = [c for c in store.get_meta(db, "extra_channels", "").split(",") if c]
     if name not in extra:
         store.set_meta(db, "extra_channels", ",".join([*extra, name]))
 
 
 def forget_channel(db, name: str) -> None:
-    """Stop watching a channel added at runtime (channels listed in config.yaml stay)."""
-    extra = [c for c in store.get_meta(db, "extra_channels", "").split(",") if c and c != name]
+    """Stop watching a channel, whether it came from config.yaml or from the chat. It is remembered as removed, so it does not
+    come back by itself; /addchannel brings it back."""
+    extra = [c for c in store.get_meta(db, "extra_channels", "").split(",") if c and c.lower() != name.lower()]
     store.set_meta(db, "extra_channels", ",".join(extra))
+    store.set_meta(db, "removed_channels", ",".join(sorted(removed(db) | {name.lower()})))
 
 
 def _fetch(channel: str) -> str:

@@ -153,8 +153,8 @@ def _add_listing(db, url: str, page: str, verdict: dict, stats: dict) -> None:
 def consider_channel(db, name: str) -> bool:
     """Connect a public Telegram channel when its recent posts mention the user's field. True when it was added."""
     key = "tgch:" + name.lower()
-    if name.lower() in {c.lower() for c in tgchannels.channels(db)}:
-        return False
+    if name.lower() in {c.lower() for c in tgchannels.channels(db)} or name.lower() in tgchannels.removed(db):
+        return False  # already watched, or removed by the user: never offered again
     row = targets.source_row(db, key)
     stale = row is not None and row["kind"] == "checked_channel" and time.time() - (row["last_checked"] or 0) > CHANNEL_RECHECK_DAYS * 86400
     if row is not None and not stale:
