@@ -123,12 +123,30 @@ CONTACT_TOKENS = {"[TELEGRAM]": "telegram", "[PHONE]": "phone", "[WHATSAPP]": "w
 CONTACT_KEYS = ("telegram", "phone", "whatsapp", "email", "mail", "tg")  # contacts come from .env only; form_answers must not carry them
 
 
+def telegram_link(value: str) -> str:
+    """A Telegram contact as a link. .env may hold @name, name, t.me/name or a full link."""
+    value = (value or "").strip()
+    if not value or value.startswith(("http://", "https://")):
+        return value
+    return "https://t.me/" + re.sub(r"^(t\.me/)?@?", "", value)
+
+
+def whatsapp_link(value: str, phone: str = "") -> str:
+    """A WhatsApp contact as a link: a full link stays as is, a phone number becomes wa.me/<digits>.
+    With no value of its own it falls back to the phone number."""
+    value = (value or "").strip() or (phone or "").strip()
+    if not value or value.startswith(("http://", "https://")):
+        return value
+    digits = re.sub(r"\D", "", value)
+    return "https://wa.me/" + digits if digits else value
+
+
 def contacts() -> dict:
-    phone, telegram = settings.get("APPLY_PHONE"), settings.get("APPLY_TELEGRAM")
+    phone = settings.get("APPLY_PHONE")
     return {
-        "telegram": "@" + telegram.lstrip("@") if telegram else "",
+        "telegram": telegram_link(settings.get("APPLY_TELEGRAM")),
         "phone": phone,
-        "whatsapp": phone,
+        "whatsapp": whatsapp_link(settings.get("APPLY_WHATSAPP"), phone),
         "email": settings.get("APPLY_EMAIL"),
     }
 

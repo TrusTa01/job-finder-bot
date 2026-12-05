@@ -1,7 +1,7 @@
 """Outreach settings: the `outreach:` block of config.yaml over built-in defaults, plus the /hidden on|off switch."""
 import re
 
-from .. import settings, store
+from .. import notify, settings, store
 from ..filters import CFG
 
 DEFAULTS = {
@@ -90,11 +90,14 @@ def set_enabled(db, on: bool) -> None:
 
 def signature_lines() -> list[str]:
     """Name from config, contacts and portfolio links from .env. Added by code, never written by the model, so nothing is invented."""
-    telegram, email = settings.get("APPLY_TELEGRAM").strip(), settings.get("APPLY_EMAIL").strip()
+    telegram = notify.telegram_link(settings.get("APPLY_TELEGRAM"))
+    whatsapp = notify.whatsapp_link(settings.get("APPLY_WHATSAPP"))  # only an explicit WhatsApp contact, the phone number is not put in a letter
+    email = settings.get("APPLY_EMAIL").strip()
     links = [x for x in re.split(r"[\s,;]+", settings.get("PORTFOLIO_LINKS")) if x]
     lines = [cfg()["signature_name"].strip()]
-    lines += [f"Telegram: @{telegram.lstrip('@')}"] if telegram else []
-    lines += [f"Почта: {email}"] if email else []
+    lines += [f"Telegram: {telegram}"] if telegram else []
+    lines += [f"WhatsApp: {whatsapp}"] if whatsapp else []
+    lines += [f"Почта: {email}"] if email and not (telegram or whatsapp) else []  # the letter already goes to this address
     lines += ([f"Портфолио: {links[0]}"] + links[1:]) if links else []
     return [x for x in lines if x]
 
