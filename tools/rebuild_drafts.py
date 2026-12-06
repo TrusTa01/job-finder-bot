@@ -117,6 +117,7 @@ def _close_cancel_button() -> None:
     """The "rebuild started" message with the cancel button is deleted once the run is over (its id is kept in meta by the listener)."""
     try:
         db = store.connect()
+        store.set_meta(db, "rebuild_started", "0")  # the run is over: the listener's 5-minute guard must not block the next /rebuild
         message_id = store.get_meta(db, "rebuild_msg", "")
         if message_id:
             target = {"chat_id": settings.get("TELEGRAM_CHAT_ID"), "message_id": int(message_id)}
