@@ -19,9 +19,11 @@ import argparse
 
 import time
 
-from jobbot import candidates, hh, llm, notify, settings, store
+from jobbot import candidates, hh, limits, llm, notify, settings, store
 from jobbot.filters import CFG, _has
 from jobbot.outreach import conf, targets
+
+_BUDGET = {"hit": False}  # set when the run stopped at the daily limit, so the summary says so
 
 
 def _description(row, cache: dict) -> str:
@@ -72,8 +74,9 @@ def _rebuild_targets(db, profile: str, dry_run: bool) -> tuple[int, int, int]:
     for row in rows:
         if _cancelled():
             break
-        if store.spend_last_day(db) >= CFG["limits"].get("daily_llm_budget_usd", 0.5):
+        if store.spend_last_day(db) >= limits.budget_usd(db):
             print("stopped: daily LLM budget reached")
+            _BUDGET["hit"] = True
             break
         variant = cfg["pitch_variants"].get(row["kind"], "contract")
         try:
@@ -173,25 +176,22 @@ def main() -> None:
     rows = [r for r in rows if not _rejected_now(r)]
     print(f"drafts to rebuild: {len(rows)}, to remove (rejected by the current config): {len(rejected)}")
     t_done = t_failed = t_quiet = 0
-    if targets_too:
-        t_done, t_failed, t_quiet = _rebuild_targets(db, profile, args.dry_run)
     if args.dry_run:
+        if targets_too:
+            _rebuild_targets(db, profile, True)
         return
     for row in rejected:
         store.mark_dismissed(db, row["id"])
         _retire_old_card(row, "Вакансия убрана: не подходит под текущие критерии. Вернуть: /restore.")
-    if not rows and not t_done:
-        if whole:
-            notify.send(f"Пересобирать нечего. Убрано вакансий, не подходящих под критерии: {len(rejected)}.")
-        return
 
     cache = hh.load_cache()
     done = failed = 0
     for row in rows:
         if _cancelled():
             break
-        if store.spend_last_day(db) >= CFG["limits"].get("daily_llm_budget_usd", 0.5):
+        if store.spend_last_day(db) >= limits.budget_usd(db):
             print("stopped: daily LLM budget reached")
+            _BUDGET["hit"] = True
             break
         try:
             letter, usage = llm.write_letter(
@@ -210,14 +210,21 @@ def main() -> None:
         if message_id is not None:
             store.mark_notified(db, row["id"], message_id)
         done += 1
+    if targets_too and not _cancelled():  # after the vacancies: the daily limit must not leave the vacancies old
+        t_done, t_failed, t_quiet = _rebuild_targets(db, profile, False)
+    if not rows and not t_done:
+        if whole:
+            notify.send(f"Пересобирать нечего. Убрано вакансий, не подходящих под критерии: {len(rejected)}.")
+        return
     print(f"rebuilt: {done}, failed: {failed}")
+    head = "Пересборка остановлена: достигнут суточный лимит расходов на ИИ (поднять: /limit_budget). Сделано:" if _BUDGET["hit"] else "Пересборка готова:"
     if _cancelled():
         notify.send(f"Пересборка отменена: вакансий обновлено {done}" + (f", скрытый рынок обновлено {t_done}" if targets_too else "") + ". Остальные остались как были.")
     elif whole and args.last:
-        notify.send(f"Пересборка готова: вакансий обновлено {done}, не удалось {failed}. Карточки старше 48 часов Telegram не даёт удалить: вместо них стоит короткая отметка.")
+        notify.send(f"{head} вакансий обновлено {done}, не удалось {failed}. Карточки старше 48 часов Telegram не даёт удалить: вместо них стоит короткая отметка.")
     elif whole:
         notify.send(
-            f"Пересборка готова: вакансий обновлено {done}, не удалось {failed}; скрытый рынок обновлено {t_done}, не удалось {t_failed}"
+            f"{head} вакансий обновлено {done}, не удалось {failed}; скрытый рынок обновлено {t_done}, не удалось {t_failed}"
             + (f" (из них {t_quiet} ещё не отправлялись: у них новый текст, карточка придёт в обычном порядке)" if t_quiet else "") + "; "
             f"убрано по текущим критериям {len(rejected)} (вернуть: /restore). "
             "Карточки старше 48 часов Telegram не даёт удалить: вместо них стоит короткая отметка."
