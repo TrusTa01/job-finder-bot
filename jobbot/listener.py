@@ -445,8 +445,9 @@ def _start_rebuild(message: dict, args: list[str]) -> None:
     """/rebuild: write the drafts again for vacancies without ✅ or ✕ (tools/rebuild_drafts.py), in a separate process.
 
     /rebuild rebuilds every open vacancy and the hidden-market targets; /rebuild 7 only the 7 newest vacancies (no targets).
-    The listener only starts it and answers; the rebuild reports its result to the chat itself. A second start is refused
-    while a rebuild is running (and for 5 minutes after a start), so repeated taps cannot send the cards twice.
+    The listener only starts it and answers; the rebuild reports its result to the chat itself. A /rebuild while another
+    rebuild runs is never refused: the old run is asked to stop after the card it is writing, and the new one waits for it
+    and starts at once (two runs never work together). Only a repeat within 20 seconds is ignored, as a double tap.
     """
     count = None
     if args:
@@ -455,29 +456,36 @@ def _start_rebuild(message: dict, args: list[str]) -> None:
         count = int(args[0])
     db = store.connect()
     last = int(store.get_meta(db, "rebuild_started", "0"))
-    if time.time() - last < 5 * 60 or _rebuild_running():
-        return _reply(message, "Пересборка уже идёт или запускалась недавно. Дождитесь сообщения «Пересборка готова».")
+    if time.time() - last < 20:
+        return _reply(message, "Пересборка только что запущена, повторно нажимать не нужно.")
+    running = _rebuild_running()
+    replace = ROOT / "data" / "rebuild.replace"
+    previous = replace.read_text().strip() if replace.exists() else ""
+    started = max(int(time.time()), int(previous) + 1 if previous.isdigit() else 0)  # strictly newer than any run before
+    # every run started earlier than this one (running or still waiting for the lock) stops after its current card
+    replace.write_text(str(started))
     open_now = db.execute("SELECT COUNT(*) FROM vacancies WHERE letter IS NOT NULL AND letter <> '' AND applied_at IS NULL AND status IN ('ready', 'notified')").fetchone()[0]
-    store.set_meta(db, "rebuild_started", str(int(time.time())))
-    command = [sys.executable, "-m", "tools.rebuild_drafts"] + (["--last", str(count)] if count else [])
-    with open(ROOT / "data" / "rebuild.log", "a", encoding="utf-8") as log:
-        log.write(f"--- {datetime.now().isoformat(timespec='seconds')} {' '.join(command[2:])}\n")
-        subprocess.Popen(command, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
+    store.set_meta(db, "rebuild_started", str(started))
     if count:
         text = f"Пересборка запущена: {min(count, open_now)} последних открытых вакансий (из {open_now}). Скрытый рынок не трогаю."
     else:
         text = f"Пересборка запущена для всех открытых вакансий ({open_now}) и целей скрытого рынка. Это долго: десятки минут. Только последние: /rebuild 7."
-    # the cancel button; the rebuild removes it when it ends (it finds this message by the id kept in meta)
+    if running:
+        text = "Прошлую пересборку останавливаю после карточки, которую она пишет сейчас. " + text
+    # the cancel button; the rebuild removes it when it ends (the message id goes to the process as --msg)
     sent = _call("sendMessage", {"chat_id": message["chat"]["id"], "text": text,
                                  "reply_markup": {"inline_keyboard": [[{"text": "Отменить пересборку ❌", "callback_data": "rb:cancel"}]]}})
-    if sent.get("ok"):
-        store.set_meta(db, "rebuild_msg", str(sent["result"]["message_id"]))
+    message_id = str(sent["result"]["message_id"]) if sent.get("ok") else ""
+    command = [sys.executable, "-m", "tools.rebuild_drafts", "--wait", "--started", str(started), "--msg", message_id] + (["--last", str(count)] if count else [])
+    with open(ROOT / "data" / "rebuild.log", "a", encoding="utf-8") as log:
+        log.write(f"--- {datetime.now().isoformat(timespec='seconds')} {' '.join(command[2:])}\n")
+        subprocess.Popen(command, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
 
 
 def _rebuild_cancel(target: dict) -> None:
     """The cancel button of a rebuild: leaves a flag file; the rebuild stops after the card it is writing and reports what it did."""
     if _rebuild_running():
-        (ROOT / "data" / "rebuild.cancel").write_text("1")
+        (ROOT / "data" / "rebuild.cancel").write_text(str(target["message_id"]))  # only the run started by this message stops
         text = "Отмена принята: пересборка остановится после карточки, которую пишет сейчас. Итог придёт сообщением."
     else:
         text = "Пересборка уже не идёт."

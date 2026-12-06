@@ -106,38 +106,58 @@ def _rebuild_targets(db, profile: str, dry_run: bool) -> tuple[int, int, int]:
     return done, failed, quiet
 
 
-CANCEL = settings.DATA_DIR / "rebuild.cancel"   # the "Отменить" button of the chat writes this file; the loops stop between two cards
+CANCEL = settings.DATA_DIR / "rebuild.cancel"    # the "Отменить" button writes its message id here; that run stops between two cards
+REPLACE = settings.DATA_DIR / "rebuild.replace"  # every /rebuild writes its start time here; any run started earlier stops between two cards
+# this run: its "rebuild started" message id and start time (--msg, --started from the listener); ran: it got the lock and worked
+_RUN = {"msg": "", "started": 0, "ran": False}
+
+
+def _read(path) -> str:
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
+def _replaced() -> bool:
+    """A newer /rebuild has started: this run makes way for it. The file only ever grows, so no stop request is lost,
+    and it never stops the newest run. A run started by hand (no --started) is never replaced."""
+    newest = _read(REPLACE)
+    return bool(_RUN["started"]) and newest.isdigit() and int(newest) > _RUN["started"]
 
 
 def _cancelled() -> bool:
-    return CANCEL.exists()
+    """The cancel button of this run's message was pressed, or a newer /rebuild took over."""
+    return (bool(_RUN["msg"]) and _read(CANCEL) == _RUN["msg"]) or _replaced()
 
 
 def _close_cancel_button() -> None:
-    """The "rebuild started" message with the cancel button is deleted once the run is over (its id is kept in meta by the listener)."""
+    """This run's "rebuild started" message with the cancel button is deleted once the run is over."""
     try:
         db = store.connect()
-        store.set_meta(db, "rebuild_started", "0")  # the run is over: the listener's 5-minute guard must not block the next /rebuild
-        message_id = store.get_meta(db, "rebuild_msg", "")
-        if message_id:
-            target = {"chat_id": settings.get("TELEGRAM_CHAT_ID"), "message_id": int(message_id)}
+        if _RUN["ran"] and not _replaced():  # the newest run is over: the listener's double-tap guard must not block the next /rebuild
+            store.set_meta(db, "rebuild_started", "0")
+        if _RUN["msg"] and _read(CANCEL) == _RUN["msg"]:
+            CANCEL.unlink(missing_ok=True)  # the flag was for this run
+        if _RUN["msg"]:
+            target = {"chat_id": settings.get("TELEGRAM_CHAT_ID"), "message_id": int(_RUN["msg"])}
             if not notify.call_api("deleteMessage", target).get("ok"):  # cannot be deleted: at least take the button away
                 notify.call_api("editMessageReplyMarkup", {**target, "reply_markup": {"inline_keyboard": []}})
-            store.set_meta(db, "rebuild_msg", "")
     except Exception:
         pass  # a stale button is harmless: pressing it says the rebuild is over
 
 
-def _single_run():
+def _single_run(wait: bool):
     """Only one rebuild at a time: two at once rewrite and delete each other's cards and pay the model twice.
-    Returns the open lock file (keep it alive until the end of the run), or None when another rebuild holds the lock."""
+    Returns the open lock file (keep it alive until the end of the run), or None when another rebuild holds the lock.
+    wait=True (a new /rebuild from the chat): the listener has asked the old run to stop, so wait until it lets go."""
     try:
         import fcntl
     except ImportError:  # Windows: no locking, the tool is only run on the server
         return open(settings.DATA_DIR / "rebuild.lock", "w")
     lock = open(settings.DATA_DIR / "rebuild.lock", "w")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
     except BlockingIOError:
         return None
     return lock
@@ -149,14 +169,20 @@ def main() -> None:
     parser.add_argument("--ids", nargs="*", help="rebuild only these vacancy ids")
     parser.add_argument("--last", type=int, help="rebuild only the N newest open vacancies (hidden-market targets are left alone)")
     parser.add_argument("--days", type=int, help="rebuild only vacancies first seen in the last N days (older ones you never answered stay as they are)")
+    parser.add_argument("--msg", default="", help="id of the chat message with this run's cancel button (set by the listener)")
+    parser.add_argument("--started", type=int, default=0, help="start time the listener wrote to rebuild.replace (a newer one stops this run)")
+    parser.add_argument("--wait", action="store_true", help="if another rebuild is running, wait for it to stop instead of quitting")
     args = parser.parse_args()
+    _RUN["msg"], _RUN["started"] = args.msg, args.started
 
-    lock = _single_run()
+    lock = None if args.dry_run else _single_run(args.wait)
     if lock is None and not args.dry_run:
         print("another rebuild is already running: this one does nothing")
         return
     if not args.dry_run:
-        CANCEL.unlink(missing_ok=True)  # a flag left from an earlier run must not stop this one
+        _RUN["ran"] = True
+        if _read(CANCEL) and _read(CANCEL) != _RUN["msg"]:
+            CANCEL.unlink(missing_ok=True)  # a flag left for an earlier run must not stop this one
     db = store.connect()
     profile = candidates.load_profile()
     if not profile:
@@ -219,7 +245,10 @@ def main() -> None:
         return
     print(f"rebuilt: {done}, failed: {failed}")
     head = "Пересборка остановлена: достигнут суточный лимит расходов на ИИ (поднять: /limit_budget). Сделано:" if _BUDGET["hit"] else "Пересборка готова:"
-    if _cancelled():
+    if _replaced():
+        notify.send(f"Прошлая пересборка остановлена, вместо неё идёт новая. Прошлая успела обновить вакансий {done}"
+                    + (f", скрытый рынок {t_done}" if targets_too else "") + ".")
+    elif _cancelled():
         notify.send(f"Пересборка отменена: вакансий обновлено {done}" + (f", скрытый рынок обновлено {t_done}" if targets_too else "") + ". Остальные остались как были.")
     elif whole and args.last:
         notify.send(f"{head} вакансий обновлено {done}, не удалось {failed}. Карточки старше 48 часов Telegram не даёт удалить: вместо них стоит короткая отметка.")
