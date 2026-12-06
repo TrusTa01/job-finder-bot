@@ -34,8 +34,8 @@ class LetterLinksTests(unittest.TestCase):
                 mock.patch.object(llm, "_post", return_value=({"letter": "Здравствуйте! Текст."}, {})), mock.patch.object(llm, "_cost", return_value=(0, 0, 0.0)):
             dm, _ = llm.write_letter("профиль", {"name": "v"}, "описание", "", direct_message=True)
             letter, _ = llm.write_letter("профиль", {"name": "v"}, "описание", "")
-        self.assertEqual(dm, "Здравствуйте! Текст.\n\nЕсли интересно, вот моё портфолио: https://a.example")
-        self.assertEqual(letter, "Здравствуйте! Текст.\n\nПортфолио: https://a.example\nTelegram: https://t.me/x")
+        self.assertEqual(dm, "Здравствуйте!\n\nТекст.\n\nЕсли интересно, вот моё портфолио: https://a.example")
+        self.assertEqual(letter, "Здравствуйте!\n\nТекст.\n\nПортфолио: https://a.example\nTelegram: https://t.me/x")
 
     def test_email_letter_gets_the_offer_and_no_duplicate_portfolio_line(self):
         from jobbot import llm

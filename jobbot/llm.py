@@ -170,12 +170,25 @@ def write_letter(profile: str, v: dict, description: str, issue: str, direct_mes
     )
     out, usage = _post(LETTER_MODEL, LETTER_EFFORT, DM_SYSTEM if direct_message else LETTER_SYSTEM, user)
     dashes = medium_dashes if CFG.get("medium_dash") else plain_dashes  # config.yaml `medium_dash: true`: the owner allows the medium dash in letters
-    text = dashes(str(out.get("letter", "")).strip())
+    text = tidy_paragraphs(dashes(str(out.get("letter", "")).strip()))
     if not direct_message:
         text = with_links(text)
     elif text and portfolio_line():  # a short message to a vacancy author: one line with the portfolio, no contacts
         text = text + "\n\n" + portfolio_line()
     return text, ("letter", LETTER_MODEL, LETTER_EFFORT, *_cost(LETTER_MODEL, usage))
+
+
+_GREETING = re.compile(r"^(Здравствуйте!|[^\n!]{1,40}, здравствуйте!)[ \t]+(?=\S)", re.I)
+
+
+def tidy_paragraphs(text: str) -> str:
+    """The layout is the code's job, not the model's: the greeting on its own line and exactly one blank line between paragraphs,
+    whether the model wrote single line breaks, double ones or none after the greeting."""
+    paragraphs = [p.strip() for p in re.split(r"\n+", text.strip()) if p.strip()]
+    match = _GREETING.match(paragraphs[0]) if paragraphs else None
+    if match:
+        paragraphs[0:1] = [paragraphs[0][: match.end()].strip(), paragraphs[0][match.end():].strip()]
+    return "\n\n".join(paragraphs)
 
 
 def _lines(key: str) -> list[str]:
@@ -273,7 +286,7 @@ def write_pitch(profile: str, target: dict, variant: str, mail: bool = False) ->
     out, usage = _post(LETTER_MODEL, LETTER_EFFORT, PITCH_EMAIL_SYSTEM if mail else PITCH_SYSTEM, user,
                        max_tokens=12000 if mail else 4000)  # the long letter prompt makes the model think for longer
     subject = plain_dashes(" ".join(str(out.get("subject", "")).split()))[:80] if mail else ""
-    message = plain_dashes(str(out.get("message", "")).strip())
+    message = tidy_paragraphs(plain_dashes(str(out.get("message", "")).strip()))
     if not mail and message:  # the e-mail letter gets its links from the signature (outreach/conf.py)
         offer = portfolio_line()
         message = message + "\n\n" + offer if offer else message
