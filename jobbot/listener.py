@@ -41,19 +41,16 @@ def _handle(callback: dict, chat: str) -> None:
         vacancy_id = data.partition(":")[2]
         if vacancy_id:
             store.mark_dismissed(store.connect(), vacancy_id)
-        notify.drop_texts(store.connect(), target["message_id"])  # the letter messages under the card go with it
         if not _call("deleteMessage", target).get("ok"):
             _call("editMessageText", {**target, "text": "❌ убрано"})
     elif data.startswith("later:"):
         vacancy_id = data.partition(":")[2]
         if vacancy_id:
             store.mark_later(store.connect(), vacancy_id, int(outreach_conf.cfg()["later_days"]))  # same period as the hidden market
-        notify.drop_texts(store.connect(), target["message_id"])
         if not _call("deleteMessage", target).get("ok"):
             _call("editMessageText", {**target, "text": "⏳ отложено", "reply_markup": {"inline_keyboard": []}})
     elif data.startswith("applied:"):
         store.mark_applied(store.connect(), data[len("applied:"):])
-        notify.drop_texts(store.connect(), target["message_id"])
         if not _call("deleteMessage", target).get("ok"):  # older than 48 hours: keep a short mark instead
             _call("editMessageText", {**target, "text": applied_label(True), "reply_markup": {"inline_keyboard": []}})
     elif data.startswith("t:"):
@@ -107,14 +104,12 @@ def _target_action(data: str, target: dict) -> None:
         _call("editMessageReplyMarkup", {**target, "reply_markup": notify.target_markup(target_id, "sent")})
     elif action == "reply":
         outreach_targets.set_status(db, target_id, "replied")
-        notify.drop_texts(db, target["message_id"])
         _call("editMessageText", {**target, "text": f"💬 Ответили: {row['name']}", "reply_markup": {"inline_keyboard": []}})
     elif action in ("later", "dead"):
         if action == "later":
             outreach_targets.mark_later(db, target_id)
         else:
             outreach_targets.set_status(db, target_id, "dead")
-        notify.drop_texts(db, target["message_id"])
         if not _call("deleteMessage", target).get("ok"):
             _call("editMessageText", {**target, "text": "⏳ отложено" if action == "later" else "❌ убрано", "reply_markup": {"inline_keyboard": []}})
 
@@ -140,7 +135,6 @@ def _order_action(data: str, target: dict) -> None:
             freelance_orders.mark_later(db, order_id, int(freelance_conf.cfg()["later_hours"]))
         else:
             freelance_orders.update(db, order_id, status="dead")
-        notify.drop_texts(db, target["message_id"])  # the bid under the card goes with it
         if not _call("deleteMessage", target).get("ok"):
             _call("editMessageText", {**target, "text": "⏳ отложено" if action == "later" else "❌ убрано", "reply_markup": {"inline_keyboard": []}})
 
@@ -316,8 +310,10 @@ def _command(message: dict, command: str, chat: str, args: list[str] | None = No
     elif command == "/rebuild":
         _start_rebuild(message, args or [])
     elif command == "/redraw":
-        _reply(message, "Перерисовываю карточки в чате, это займёт около минуты.")
+        progress = _call("sendMessage", {"chat_id": message["chat"]["id"], "text": "Перерисовываю карточки в чате, это займёт около минуты.", "reply_markup": DISMISS})
         done = redraw.redraw_all(db)
+        if progress.get("ok"):  # the "working" message goes away when the work is over; the result below stays
+            _call("deleteMessage", {"chat_id": message["chat"]["id"], "message_id": progress["result"]["message_id"]})
         _reply(message, "Готово: " + (", ".join(f"{k} {v}" for k, v in done.items()) if done else "карточек для перерисовки нет") + ".")
     elif command == "/restore":
         _restore(message, args or [])
@@ -426,7 +422,7 @@ def _restore(message: dict, args: list[str]) -> None:
         db.execute("UPDATE vacancies SET status='notified', dismissed_at=NULL WHERE id=?", (vacancy_id,))
         db.commit()
         fresh = db.execute("SELECT * FROM vacancies WHERE id=?", (vacancy_id,)).fetchone()
-        message_id = notify.send_vacancy(db, fresh, "↩️ <i>Возвращено: карточка снова в работе</i>\n\n")
+        message_id = notify.send_card("↩️ <i>Возвращено: карточка снова в работе</i>\n\n" + notify.format_vacancy(fresh), vacancy_id, parse_mode="HTML")
         if message_id is not None:
             store.mark_notified(db, vacancy_id, message_id)
             done += 1

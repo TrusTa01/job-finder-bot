@@ -128,7 +128,7 @@ def send_cards(db, cfg: dict) -> dict:
     """Cards of drafted orders, at most `limit_orders` in 24 hours; snoozed ones come back on top of that."""
     out = {"sent": 0, "returned": 0}
     for row in orders.due_later(db):
-        message_id = notify.send_order(db, row, notify.order_markup(row["id"], row["url"]), returned=True)
+        message_id = notify.send_card(notify.format_order(row, returned=True), markup=notify.order_markup(row["id"], row["url"]), parse_mode="HTML")
         if message_id is None:
             return out
         orders.mark_notified(db, row["id"], message_id)
@@ -140,7 +140,7 @@ def send_cards(db, cfg: dict) -> dict:
             continue
         if room <= 0:
             break
-        message_id = notify.send_order(db, row, notify.order_markup(row["id"], row["url"]))
+        message_id = notify.send_card(notify.format_order(row), markup=notify.order_markup(row["id"], row["url"]), parse_mode="HTML")
         if message_id is None:
             break  # Telegram is unreachable: the draft stays and goes out next pass
         orders.mark_notified(db, row["id"], message_id)

@@ -1,5 +1,5 @@
-"""The Telegram card of a freelance order, as HTML (bold headings, emoji). The bid is not in the card: it goes as its own plain
-message right under it (order_texts, notify.send_texts), so it copies and pastes as plain text. Pure formatting, no config and no network, so it can be tested. Every piece of text that came from outside is escaped."""
+"""The Telegram card of a freelance order, as HTML (bold headings, emoji, the bid in a block that copies with one tap).
+Pure formatting, no config and no network, so it can be tested. Every piece of text that came from outside is escaped."""
 from html import escape
 
 EXCHANGE_LABELS = {"kwork": "Kwork"}
@@ -16,7 +16,7 @@ def money(value: int) -> str:
 
 
 def format_order(row, returned: bool = False) -> str:
-    """HTML for send_card(..., parse_mode="HTML"). The bid itself is a separate plain message (order_texts)."""
+    """HTML for send_card(..., parse_mode="HTML"). The bid goes in <pre>: one tap copies it, so it can be pasted into the exchange."""
     exchange = EXCHANGE_LABELS.get(row["exchange"], row["exchange"])
     kind = ORDER_KINDS.get(row["kind"], row["kind"] or "")
     out = []
@@ -41,11 +41,6 @@ def format_order(row, returned: bool = False) -> str:
     if row["question"]:
         out += ["", f"❓ <b>Вопрос заказчику:</b> {_e(row['question'])}"]
     if row["bid"]:
-        out += ["", "✍️ <b>Предложение</b> <i>(отдельным сообщением ниже, копируется как обычный текст)</i>"]
+        out += ["", "✍️ <b>Предложение</b> <i>(нажмите на текст, чтобы скопировать)</i>", f"<pre>{_e(row['bid'])}</pre>"]
     out += ["", f"🔗 {_e(row['url'])}"]
     return "\n".join(out)
-
-
-def order_texts(row) -> list[str]:
-    """The texts that go under the card: the bid."""
-    return [row["bid"]] if row["bid"] and str(row["bid"]).strip() else []

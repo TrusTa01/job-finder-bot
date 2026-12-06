@@ -31,13 +31,10 @@ class ParagraphTests(unittest.TestCase):
         self.assertEqual(tidy_paragraphs(raw), "Здравствуйте!\n\nТекст.\n\nПортфолио: https://github.com/x\nTelegram: https://t.me/x\nWhatsApp: https://wa.me/y")
 
     def test_stored_old_letters_are_shown_in_the_same_layout(self):
-        row = {"letter": "Здравствуйте!\nЗаинтересовала вакансия.\nОпыт с Flutter.\nБуду рад обсудить."}
-        self.assertEqual(cards.vacancy_texts(row), ["Здравствуйте!\n\nЗаинтересовала вакансия.\n\nОпыт с Flutter.\n\nБуду рад обсудить."])
-        self.assertEqual(cards.telegram_post_texts({"letter": "Здравствуйте! Пишу по вакансии."}), ["Здравствуйте!\n\nПишу по вакансии."])
-        mail = "Добрый день!\n\nТекст.\n\nС уважением,\nЮрий\nTelegram: https://t.me/x"
-        target = {"pitch": "Анна, здравствуйте! Пишу вам.", "mail_pitch": mail}
-        self.assertEqual(cards.target_texts(target), ["Анна, здравствуйте!\n\nПишу вам.", mail])  # the mail keeps its signature lines as saved
-        self.assertEqual(cards.vacancy_texts({"letter": "Текст."}, "Город: Москва\nЗарплата: 100"), ["Текст.", "Город: Москва\nЗарплата: 100"])
+        self.assertEqual(cards.letter_pre("Здравствуйте!\nЗаинтересовала вакансия.\nОпыт с Flutter.\nБуду рад обсудить."),
+                         "<pre>Здравствуйте!\n\nЗаинтересовала вакансия.\n\nОпыт с Flutter.\n\nБуду рад обсудить.</pre>")
+        self.assertEqual(cards.letter_pre("Здравствуйте! Пишу по вакансии."), "<pre>Здравствуйте!\n\nПишу по вакансии.</pre>")
+        self.assertEqual(cards.letter_pre("a < b"), "<pre>a &lt; b</pre>")  # still escaped
 
 
 class ClipTests(unittest.TestCase):

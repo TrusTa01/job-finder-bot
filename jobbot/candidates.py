@@ -52,7 +52,7 @@ def handle(db, profile: str, entry: dict, description: str, direct_message: bool
         stack=decision.get("stack"), letter=letter, snippet=snippet, desc_hash=desc_hash,
     )
     row = db.execute("SELECT * FROM vacancies WHERE id=?", (entry["id"],)).fetchone()
-    message_id = notify.send_vacancy(db, row)
+    message_id = notify.send_card(notify.format_vacancy(row), entry["id"], parse_mode="HTML")
     if message_id is not None:
         store.mark_notified(db, entry["id"], message_id)
         return SENT

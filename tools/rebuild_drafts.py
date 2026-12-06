@@ -43,7 +43,6 @@ def _retire_old_card(row, note: str = "Письмо обновлено, нова
     Cards sent before message ids were stored have no id and stay in the chat."""
     if not row["message_id"]:
         return
-    notify.drop_texts(store.connect(), row["message_id"])  # the text messages under the old card
     target = {"chat_id": settings.get("TELEGRAM_CHAT_ID"), "message_id": row["message_id"]}
     young = row["notified_at"] and time.time() - row["notified_at"] < 48 * 3600
     if young and notify.call_api("deleteMessage", target).get("ok"):
@@ -98,7 +97,7 @@ def _rebuild_targets(db, profile: str, dry_run: bool) -> tuple[int, int, int]:
             continue
         _retire_old_card(row)
         fresh = targets.get(db, row["id"])
-        message_id = notify.send_target(db, fresh, notify.target_markup(row["id"]), "🔄 <i>Обновлено: сообщение написано заново по новым правилам</i>\n\n")
+        message_id = notify.send_card("🔄 <i>Обновлено: сообщение написано заново по новым правилам</i>\n\n" + notify.format_target(fresh), markup=notify.target_markup(row["id"]), parse_mode="HTML")
         if message_id is not None:
             targets.mark_returned(db, row["id"], message_id)
     return done, failed, quiet
@@ -112,12 +111,14 @@ def _cancelled() -> bool:
 
 
 def _close_cancel_button() -> None:
-    """The message with the cancel button is edited to have no buttons once the run is over (its id is kept in meta by the listener)."""
+    """The "rebuild started" message with the cancel button is deleted once the run is over (its id is kept in meta by the listener)."""
     try:
         db = store.connect()
         message_id = store.get_meta(db, "rebuild_msg", "")
         if message_id:
-            notify.call_api("editMessageReplyMarkup", {"chat_id": settings.get("TELEGRAM_CHAT_ID"), "message_id": int(message_id), "reply_markup": {"inline_keyboard": []}})
+            target = {"chat_id": settings.get("TELEGRAM_CHAT_ID"), "message_id": int(message_id)}
+            if not notify.call_api("deleteMessage", target).get("ok"):  # cannot be deleted: at least take the button away
+                notify.call_api("editMessageReplyMarkup", {**target, "reply_markup": {"inline_keyboard": []}})
             store.set_meta(db, "rebuild_msg", "")
     except Exception:
         pass  # a stale button is harmless: pressing it says the rebuild is over
@@ -205,7 +206,7 @@ def main() -> None:
         db.commit()
         _retire_old_card(row)
         fresh = db.execute("SELECT * FROM vacancies WHERE id=?", (row["id"],)).fetchone()
-        message_id = notify.send_vacancy(db, fresh, "🔄 <i>Обновлено: письмо написано заново по новым правилам</i>\n\n")
+        message_id = notify.send_card("🔄 <i>Обновлено: письмо написано заново по новым правилам</i>\n\n" + notify.format_vacancy(fresh), row["id"], parse_mode="HTML")
         if message_id is not None:
             store.mark_notified(db, row["id"], message_id)
         done += 1

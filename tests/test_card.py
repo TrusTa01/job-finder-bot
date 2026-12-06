@@ -15,18 +15,14 @@ class CardTests(unittest.TestCase):
     def test_layout(self):
         text = card.format_order(row())
         for part in ("🛒 <b>Kwork</b> · бот или Mini App", "<b>Бот для магазина</b>", "💵 бюджет заказчика 8 000 ₽", "⏱ срок 5 дн.", "🟢 Подходит",
-                     "💰 <b>Вилка:</b> 14 500 - 21 000 ₽", "• Админка", "• Хостинг и домен", "❓ <b>Вопрос заказчику:</b>", "✍️ <b>Предложение</b> <i>(отдельным сообщением ниже"):
+                     "💰 <b>Вилка:</b> 14 500 - 21 000 ₽", "• Админка", "• Хостинг и домен", "❓ <b>Вопрос заказчику:</b>", "<pre>Здравствуйте! Сделаю бота.</pre>"):
             self.assertIn(part, text)
-        self.assertNotIn("Сделаю бота", text)  # the bid is its own plain message
-        self.assertNotIn("<pre>", text)
-        self.assertEqual(card.order_texts(row()), ["Здравствуйте! Сделаю бота."])
 
     def test_outside_text_is_escaped(self):
         text = card.format_order(row(title="<b>x</b> & <script>", bid="a < b", flag="<i>", reason="1 < 2"))
         self.assertNotIn("<script>", text)
         self.assertIn("&lt;script&gt;", text)
-        self.assertEqual(card.order_texts(row(bid="a < b")), ["a < b"])  # plain text goes out without parse_mode: nothing to escape
-        self.assertEqual(card.order_texts(row(bid="  ")), [])
+        self.assertIn("<pre>a &lt; b</pre>", text)
 
     def test_empty_fields_leave_no_gaps_or_labels(self):
         text = card.format_order(row(budget=None, days=None, customer="", price_min=None, hidden="", question="", flag="", attach_note="", kind=""))

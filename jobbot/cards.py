@@ -1,7 +1,6 @@
-"""Telegram cards of vacancies, channel posts and hidden-market targets, as HTML: emoji per section and bold headings. Every text the
-person edits and sends (a letter, a message, a mail) is NOT in the card: it goes as its own plain message right under it
-(see *_texts below and notify.send_texts), so it copies and pastes as plain text, without the code-block look. Pure formatting: no
-config, no network, so tests can import it. Everything that came from outside is escaped. Send the cards with parse_mode="HTML".
+"""Telegram cards of vacancies, channel posts and hidden-market targets, as HTML: emoji per section, bold headings, and every text
+the person edits and sends (a letter, a message, a mail) in a <pre> block that copies with one tap. Pure formatting: no config, no
+network, so tests can import it. Everything that came from outside is escaped. Send these with parse_mode="HTML".
 The freelance order card has its own module (freelance/card.py) with the same conventions."""
 from html import escape
 
@@ -10,12 +9,27 @@ from .text import clip, tidy_paragraphs
 POST_SHOWN = 800       # characters of a channel post shown in its card
 POST_OLD_CAP = 500     # older posts were saved cut at exactly this length, in the middle of a word
 
-COPY_HINT = "<i>(отдельным сообщением ниже, копируется как обычный текст)</i>"
+COPY_HINT = "<i>(нажмите на текст, чтобы скопировать)</i>"
 FITS = {"yes": "🟢 Подходит", "maybe": "🟡 Возможно"}
 
 
 def e(value) -> str:
     return escape(str(value if value is not None else ""), quote=False)
+
+
+def pre(text) -> str:
+    return f"<pre>{e(text)}</pre>"
+
+
+def letter_pre(text) -> str:
+    """A letter or message in the one layout (greeting on its own line, one blank line between paragraphs), also an old saved one."""
+    return pre(tidy_paragraphs(text))
+
+
+def _post_text(snippet) -> str:
+    """The post text for the card: cut at a word with "…" (a post saved with the old 500-character cut gets the same treatment)."""
+    snippet = snippet or ""
+    return clip(snippet, POST_OLD_CAP - 1 if len(snippet) == POST_OLD_CAP else POST_SHOWN)
 
 
 def _fit(row, extra: str = "") -> str:
@@ -45,23 +59,11 @@ def vacancy(row, stack_word: str, stack_label: str, format_names: dict, resume_t
         out.append(e(row["reason"]))
     out += _warning(row)
     if row["letter"]:
-        out += ["", f"✍️ <b>Письмо</b> {COPY_HINT}"]
+        out += ["", f"✍️ <b>Письмо</b> {COPY_HINT}", letter_pre(row["letter"])]
     out += ["", f"🔗 {e(row['url'])}"] + _resume_block(resume_text)
     if form_answers:
-        out += ["", f"📝 <b>При отклике будет анкета.</b> Базовые ответы {COPY_HINT}"]
+        out += ["", f"📝 <b>При отклике будет анкета.</b> Базовые ответы {COPY_HINT}", pre(form_answers)]
     return "\n".join(out)
-
-
-def vacancy_texts(row, form_answers: str = "") -> list[str]:
-    """The texts of a vacancy card, in the order the card names them: the letter, then the basic answers for the questionnaire."""
-    letter = tidy_paragraphs(row["letter"])  # old letters were saved in whatever layout the model chose
-    return [t for t in (letter, form_answers) if t and t.strip()]  # the answers are "question: answer" lines: left as they are
-
-
-def _post_text(snippet) -> str:
-    """The post text for the card: cut at a word with "…" (a post saved with the old 500-character cut gets the same treatment)."""
-    snippet = snippet or ""
-    return clip(snippet, POST_OLD_CAP - 1 if len(snippet) == POST_OLD_CAP else POST_SHOWN)
 
 
 def telegram_post(row, stack_word: str, stack_label: str, resume_text: str = "") -> str:
@@ -71,14 +73,9 @@ def telegram_post(row, stack_word: str, stack_label: str, resume_text: str = "")
     if row["reason"]:
         out.append(e(row["reason"]))
     out += _warning(row)
-    out += ["", f"💬 <b>Пост:</b> {e(_post_text(row['snippet']))}", "", f"✍️ <b>Сообщение автору</b> <i>(в личные или по контактам из поста; отдельным сообщением ниже, копируется как обычный текст)</i>",
+    out += ["", f"💬 <b>Пост:</b> {e(_post_text(row['snippet']))}", "", f"✍️ <b>Сообщение автору</b> <i>(в личные или по контактам из поста; нажмите на текст, чтобы скопировать)</i>", letter_pre(row["letter"]),
             "", f"🔗 {e(row['url'])}"] + _resume_block(resume_text)
     return "\n".join(out)
-
-
-def telegram_post_texts(row) -> list[str]:
-    letter = tidy_paragraphs(row["letter"])
-    return [letter] if letter else []
 
 
 def target(row, kind: str, variant: str, reminder: bool = False, returned: bool = False) -> str:
@@ -99,12 +96,7 @@ def target(row, kind: str, variant: str, reminder: bool = False, returned: bool 
         out.append(f"🎚 Вариант: {e(variant)}")
     if row["pitch"]:
         label = "Сообщение в Telegram" if row["mail_pitch"] else "Сообщение"
-        out += ["", f"✉️ <b>{label}</b> {COPY_HINT}"]
+        out += ["", f"✉️ <b>{label}</b> {COPY_HINT}", letter_pre(row["pitch"])]
     if row["mail_pitch"]:
-        out += ["", f"📧 <b>Письмо на почту</b> {COPY_HINT}", f"Тема: <code>{e(row['subject'])}</code>"]
+        out += ["", f"📧 <b>Письмо на почту</b> {COPY_HINT}", f"Тема: <code>{e(row['subject'])}</code>", pre(row["mail_pitch"])]
     return "\n".join(out)
-
-
-def target_texts(row) -> list[str]:
-    """The chat message, then the e-mail letter (the subject stays in the card as a one-line <code>)."""
-    return [t for t in (tidy_paragraphs(row["pitch"]), row["mail_pitch"]) if t and t.strip()]  # the mail ends with signature lines: kept as saved
