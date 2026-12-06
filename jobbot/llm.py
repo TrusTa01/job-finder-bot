@@ -162,13 +162,38 @@ def gender_note() -> str:
 
 
 def write_letter(profile: str, v: dict, description: str, issue: str, direct_message: bool = False) -> tuple[str, tuple]:
+    labels = [] if direct_message else link_labels()
     user = INJECTION_GUARD + gender_note() + (
         f"ПРОФИЛЬ КАНДИДАТА:\n{profile}\n\nВАКАНСИЯ:\n{_vacancy_text(v, description)}\n\n"
         f"УПОМЯНИ ЧАСОВОЙ ПОЯС: {'да' if issue else 'нет'}"
+        + (f"\nССЫЛКИ ПОД ПИСЬМОМ: {', '.join(labels)}" if labels else "")
     )
     out, usage = _post(LETTER_MODEL, LETTER_EFFORT, DM_SYSTEM if direct_message else LETTER_SYSTEM, user)
     dashes = medium_dashes if CFG.get("medium_dash") else plain_dashes  # config.yaml `medium_dash: true`: the owner allows the medium dash in letters
-    return dashes(str(out.get("letter", "")).strip()), ("letter", LETTER_MODEL, LETTER_EFFORT, *_cost(LETTER_MODEL, usage))
+    text = dashes(str(out.get("letter", "")).strip())
+    if not direct_message:
+        text = with_links(text)
+    return text, ("letter", LETTER_MODEL, LETTER_EFFORT, *_cost(LETTER_MODEL, usage))
+
+
+def _lines(key: str) -> list[str]:
+    return [str(x).strip() for x in CFG.get(key) or [] if str(x).strip()]
+
+
+def _letter_links() -> list[str]:
+    return _lines("letter_links")
+
+
+def link_labels() -> list[str]:
+    """Names of the links under the letter ("Портфолио", "GitHub"): the model is told only these, so it can say where to look but never writes a URL."""
+    return [x.split(":", 1)[0].strip() for x in _letter_links() if ":" in x and not x.lower().startswith("http")]
+
+
+def with_links(letter: str) -> str:
+    """config.yaml `letter_links` (portfolio) and `letter_contacts` (Telegram, WhatsApp), lines like "Портфолио: https://...", go under the
+    cover letter. Added by code, never written by the model."""
+    lines = _letter_links() + _lines("letter_contacts")
+    return letter.rstrip() + "\n\n" + "\n".join(lines) if letter.strip() and lines else letter
 
 
 TRIAGE_SYSTEM = """Ты помогаешь кандидату искать работу напрямую у компаний. Тебе дают ключевые слова его специальности и текст одной веб-страницы. Верни JSON:

@@ -75,7 +75,12 @@ limits:
 # Public Telegram job channels to watch (names without @); empty or missing = none.
 # Gender of the candidate: male | female. Sets the verb forms in the bot's button and in the drafts (откликнулся / откликнулась).
 candidate_gender: male
-# medium_dash: true   # letters may keep the medium dash (en dash); the long one is still turned into it. Off: both become a hyphen.
+# letter_links:       # lines the code adds under every cover letter (not under short Telegram messages); the model never writes them
+#   - "Портфолио: https://github.com/your-name"
+# letter_contacts:    # same, but the model is not told about them (contacts only, no sentence about them in the text)
+#   - "Telegram: https://t.me/your-name"
+#   - "WhatsApp: https://wa.me/message/XXXX"
+# medium_dash: true  # letters may keep the medium dash (en dash); the long one is still turned into it. Off: both become a hyphen.
 
 telegram_channels:
   # - some_job_channel   # public channel name, without @
