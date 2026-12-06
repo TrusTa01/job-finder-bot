@@ -271,7 +271,26 @@ def write_pitch(profile: str, target: dict, variant: str, mail: bool = False) ->
     out, usage = _post(LETTER_MODEL, LETTER_EFFORT, PITCH_EMAIL_SYSTEM if mail else PITCH_SYSTEM, user,
                        max_tokens=12000 if mail else 4000)  # the long letter prompt makes the model think for longer
     subject = plain_dashes(" ".join(str(out.get("subject", "")).split()))[:80] if mail else ""
-    return plain_dashes(str(out.get("message", "")).strip()), subject, ("pitch", LETTER_MODEL, LETTER_EFFORT, *_cost(LETTER_MODEL, usage))
+    message = plain_dashes(str(out.get("message", "")).strip())
+    if not mail and message:  # the e-mail letter gets its links from the signature (outreach/conf.py)
+        offer = portfolio_line()
+        message = message + "\n\n" + offer if offer else message
+    return message, subject, ("pitch", LETTER_MODEL, LETTER_EFFORT, *_cost(LETTER_MODEL, usage))
+
+
+def portfolio_url() -> str:
+    """The first URL among the `letter_links` lines of config.yaml, or an empty string."""
+    for line in _letter_links():
+        url = line if line.lower().startswith("http") else line.split(":", 1)[-1].strip()
+        if url.lower().startswith("http"):
+            return url
+    return ""
+
+
+def portfolio_line() -> str:
+    """The closing offer of an outreach pitch (Telegram message, e-mail letter): fixed wording, the URL comes from the config, nothing is invented."""
+    url = portfolio_url()
+    return f"Если интересно, вот моё портфолио: {url}" if url else ""
 
 
 def answer_questions(profile: str, card: str, description: str, ready_answers: str, question: str) -> tuple[list[tuple[str, str]], tuple]:

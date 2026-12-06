@@ -19,6 +19,25 @@ class LetterLinksTests(unittest.TestCase):
             self.assertEqual(llm.with_links("Текст."), "Текст.\n\nПортфолио: https://a.example\nTelegram: https://t.me/x\nWhatsApp: https://wa.me/y")
             self.assertEqual(llm.link_labels(), ["Портфолио"])
 
+    def test_pitch_offers_the_portfolio(self):
+        from jobbot import llm
+        with mock.patch.dict(llm.CFG, {"letter_links": ["Портфолио: https://github.com/x"]}):
+            self.assertEqual(llm.portfolio_line(), "Если интересно, вот моё портфолио: https://github.com/x")
+        with mock.patch.dict(llm.CFG, {"letter_links": ["https://bare.example"]}):
+            self.assertEqual(llm.portfolio_line(), "Если интересно, вот моё портфолио: https://bare.example")
+        with mock.patch.dict(llm.CFG, {"letter_links": []}):
+            self.assertEqual(llm.portfolio_line(), "")
+
+    def test_email_letter_gets_the_offer_and_no_duplicate_portfolio_line(self):
+        from jobbot import llm
+        from jobbot.outreach import conf
+        sig = ["Юрий", "Telegram: https://t.me/x", "Портфолио: https://github.com/x", "https://other.example"]
+        with mock.patch.dict(llm.CFG, {"letter_links": ["Портфолио: https://github.com/x"]}), mock.patch.object(conf, "signature_lines", return_value=sig):
+            out = conf.signed("Текст.")
+        self.assertEqual(out, "Текст.\n\nЕсли интересно, вот моё портфолио: https://github.com/x\n\nС уважением,\nЮрий\nTelegram: https://t.me/x\nhttps://other.example")
+        with mock.patch.dict(llm.CFG, {"letter_links": []}), mock.patch.object(conf, "signature_lines", return_value=sig):
+            self.assertEqual(conf.signed("Текст."), "Текст.\n\nС уважением,\n" + "\n".join(sig))
+
     def test_model_is_told_only_the_names(self):
         from jobbot import llm
         with mock.patch.dict(llm.CFG, {"letter_links": ["Портфолио: https://a.example", "GitHub: https://github.com/x", "https://bare.example"]}):
