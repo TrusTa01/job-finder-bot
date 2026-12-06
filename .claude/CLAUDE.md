@@ -39,7 +39,7 @@ Server only (`.gitignore`):
 
 - `config.yaml`: per-copy settings: search queries, `prompts`, `availability_msk`, `location_note`, `description_signals`, `form_answers`, LLM budget.
 - `.env`: secrets (tokens, DeepSeek key, contacts). Never read or print.
-- `data/profile.txt`: candidate description. **Most important file**: letters and answers use only facts from it. Anything absent = "can't do", bot writes "ready to learn".
+- `data/profile.txt`: candidate description. **Most important file**: letters and answers use only facts from it. Anything absent = "can't do": letters and DMs never mention it (no "haven't tried but ready to learn", owner's rule since 2026-12-06); a questionnaire answer to a direct question says no and names related experience, without "ready to learn".
 - `data/freelance_profile.txt`: contractor profile for the orders section (services, cases, gaps, what not to mention). Separate from `profile.txt`, which is for job search and contains things not to tell clients. Example: `docs/freelance_profile.example.txt`.
 - `data/jobs.sqlite` (state), `descriptions.json`, `sources.json` (enabled sources), `run.log`, `outreach.log`, `run.lock`.
 - `.venv/`.
