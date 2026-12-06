@@ -130,6 +130,9 @@ def main() -> None:
             fit = decision.get("fit", "no")
             issue = decision.get("location_or_schedule_issue", "")
             flag = llm.injection_flag(description)
+            check = " ".join(str(decision.get("check") or "").split())[:200].rstrip(". ")
+            if check:  # the model caught an attention check the regex did not: the human must know it was not done
+                flag = ". ".join(x for x in (flag, f"в вакансии есть просьба: {check}. Бот её не выполнял, впишите в отклик сами, если считаете нужным") if x)
             if in_office_city((v.get("area") or {}).get("name", "")):
                 issue = ""  # same city: the time difference does not apply
             if fit == "no":

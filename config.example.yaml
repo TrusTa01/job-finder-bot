@@ -75,6 +75,7 @@ limits:
 # Public Telegram job channels to watch (names without @); empty or missing = none.
 # Gender of the candidate: male | female. Sets the verb forms in the bot's button and in the drafts (откликнулся / откликнулась).
 candidate_gender: male
+# medium_dash: true   # letters may keep the medium dash (en dash); the long one is still turned into it. Off: both become a hyphen.
 
 telegram_channels:
   # - some_job_channel   # public channel name, without @
