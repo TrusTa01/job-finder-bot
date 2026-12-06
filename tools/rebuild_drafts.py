@@ -43,6 +43,7 @@ def _retire_old_card(row, note: str = "Письмо обновлено, нова
     Cards sent before message ids were stored have no id and stay in the chat."""
     if not row["message_id"]:
         return
+    notify.drop_texts(store.connect(), row["message_id"])  # the text messages under the old card
     target = {"chat_id": settings.get("TELEGRAM_CHAT_ID"), "message_id": row["message_id"]}
     young = row["notified_at"] and time.time() - row["notified_at"] < 48 * 3600
     if young and notify.call_api("deleteMessage", target).get("ok"):
@@ -97,7 +98,7 @@ def _rebuild_targets(db, profile: str, dry_run: bool) -> tuple[int, int, int]:
             continue
         _retire_old_card(row)
         fresh = targets.get(db, row["id"])
-        message_id = notify.send_card("🔄 <i>Обновлено: сообщение написано заново по новым правилам</i>\n\n" + notify.format_target(fresh), markup=notify.target_markup(row["id"]), parse_mode="HTML")
+        message_id = notify.send_target(db, fresh, notify.target_markup(row["id"]), "🔄 <i>Обновлено: сообщение написано заново по новым правилам</i>\n\n")
         if message_id is not None:
             targets.mark_returned(db, row["id"], message_id)
     return done, failed, quiet
@@ -204,7 +205,7 @@ def main() -> None:
         db.commit()
         _retire_old_card(row)
         fresh = db.execute("SELECT * FROM vacancies WHERE id=?", (row["id"],)).fetchone()
-        message_id = notify.send_card("🔄 <i>Обновлено: письмо написано заново по новым правилам</i>\n\n" + notify.format_vacancy(fresh), row["id"], parse_mode="HTML")
+        message_id = notify.send_vacancy(db, fresh, "🔄 <i>Обновлено: письмо написано заново по новым правилам</i>\n\n")
         if message_id is not None:
             store.mark_notified(db, row["id"], message_id)
         done += 1

@@ -1,4 +1,5 @@
-"""Vacancy, channel post and hidden-market cards: layout, copy blocks, escaping of outside text, empty fields."""
+"""Vacancy, channel post and hidden-market cards: layout, the texts that go as separate plain messages (never in a code block),
+escaping of outside text, empty fields."""
 import unittest
 
 from jobbot import cards
@@ -19,18 +20,22 @@ def target(**over):
 
 
 class VacancyTests(unittest.TestCase):
-    def test_layout_and_copy_block(self):
+    def test_layout_and_separate_text(self):
         text = cards.vacancy(vac(), "стек", "Flutter", NAMES)
         for part in ("💼 <b>Flutter разработчик</b>", "🏢 Ромашка · 📍 Москва · 🎓 1-3 года", "🕘 Формат: удалённо, гибрид", "🟢 Подходит · приоритет обычный · стек: Flutter",
-                     "✍️ <b>Письмо</b>", "<pre>Здравствуйте! Хочу откликнуться.</pre>", "🔗 https://hh.ru/vacancy/123"):
+                     "✍️ <b>Письмо</b> <i>(отдельным сообщением ниже", "🔗 https://hh.ru/vacancy/123"):
             self.assertIn(part, text)
+        self.assertNotIn("Здравствуйте! Хочу откликнуться.", text)  # the letter is not in the card
+        self.assertNotIn("<pre>", text)
+        self.assertEqual(cards.vacancy_texts(vac()), ["Здравствуйте! Хочу откликнуться."])
 
     def test_issue_resume_and_form(self):
         text = cards.vacancy(vac(issue="нужен iOS"), "стек", "", NAMES, "\n\nРезюме для отклика:\n✓ Flutter\n✗ Web", "Город: Москва")
         self.assertIn("⚠️ <b>Внимание:</b> нужен iOS", text)
         self.assertIn("📄 <b>Резюме для отклика</b>\n✓ Flutter\n✗ Web", text)
         self.assertIn("📝 <b>При отклике будет анкета.</b>", text)
-        self.assertIn("<pre>Город: Москва</pre>", text)
+        self.assertNotIn("Город: Москва", text)
+        self.assertEqual(cards.vacancy_texts(vac(), "Город: Москва"), ["Здравствуйте! Хочу откликнуться.", "Город: Москва"])
 
     def test_injection_flag_gets_its_own_warning(self):
         text = cards.vacancy(vac(flag="в тексте есть проверка внимательности"), "стек", "", NAMES)
@@ -43,13 +48,14 @@ class VacancyTests(unittest.TestCase):
     def test_outside_text_is_escaped(self):
         text = cards.vacancy(vac(name="<b>x</b> & y", letter="a < b", reason="<script>"), "стек", "", NAMES)
         self.assertNotIn("<script>", text)
-        self.assertIn("<pre>a &lt; b</pre>", text)
+        self.assertEqual(cards.vacancy_texts(vac(letter="a < b")), ["a < b"])  # plain text goes out without parse_mode: nothing to escape
         self.assertIn("&lt;b&gt;x&lt;/b&gt; &amp; y", text)
 
     def test_no_format_no_letter_no_extras(self):
         text = cards.vacancy(vac(work_format="", letter="", reason=""), "стек", "", NAMES)
         for label in ("Формат", "Письмо", "Внимание", "Резюме", "анкета"):
             self.assertNotIn(label, text)
+        self.assertEqual(cards.vacancy_texts(vac(letter="  ")), [])
 
     def test_unknown_fit_is_shown_not_lost(self):
         self.assertIn("❔ strange", cards.vacancy(vac(fit="strange"), "стек", "", NAMES))
@@ -59,23 +65,29 @@ class PostTests(unittest.TestCase):
     def test_post(self):
         row = vac(employer="jobchannel", snippet="Ищем Flutter", name="Flutter в команду")
         text = cards.telegram_post(row, "стек", "Flutter")
-        for part in ("📣 <b>Telegram @jobchannel</b>", "💬 <b>Пост:</b> Ищем Flutter", "✍️ <b>Сообщение автору</b>", "<pre>Здравствуйте! Хочу откликнуться.</pre>"):
+        for part in ("📣 <b>Telegram @jobchannel</b>", "💬 <b>Пост:</b> Ищем Flutter", "✍️ <b>Сообщение автору</b>"):
             self.assertIn(part, text)
+        self.assertNotIn("Здравствуйте! Хочу откликнуться.", text)
+        self.assertEqual(cards.telegram_post_texts(row), ["Здравствуйте! Хочу откликнуться."])
 
 
 class TargetTests(unittest.TestCase):
     def test_layout(self):
         text = cards.target(target(), "студия", "штат или удалёнка")
         for part in ("🎯 <b>Скрытый рынок</b> · студия", "<b>Студия Икс</b>", "🌐 Сайт: https://x.example", "👤 Контакт: @anna (Анна, CTO)", "🎚 Вариант: штат или удалёнка",
-                     "✉️ <b>Сообщение</b>", "<pre>Привет, Анна!</pre>"):
+                     "✉️ <b>Сообщение</b> <i>(отдельным сообщением ниже"):
             self.assertIn(part, text)
+        self.assertNotIn("Привет, Анна!", text)
+        self.assertEqual(cards.target_texts(target()), ["Привет, Анна!"])
 
-    def test_mail_has_a_subject_and_its_own_copy_block(self):
-        text = cards.target(target(mail_pitch="Добрый день!", subject="Flutter-разработчик"), "студия", "")
+    def test_mail_has_a_subject_in_the_card_and_its_own_text(self):
+        row = target(mail_pitch="Добрый день!", subject="Flutter-разработчик")
+        text = cards.target(row, "студия", "")
         self.assertIn("✉️ <b>Сообщение в Telegram</b>", text)
         self.assertIn("📧 <b>Письмо на почту</b>", text)
         self.assertIn("Тема: <code>Flutter-разработчик</code>", text)
-        self.assertIn("<pre>Добрый день!</pre>", text)
+        self.assertNotIn("Добрый день!", text)
+        self.assertEqual(cards.target_texts(row), ["Привет, Анна!", "Добрый день!"])  # the chat message, then the letter
 
     def test_missing_contact_tells_how_to_set_it(self):
         self.assertIn("/setcontact 7 @username", cards.target(target(contact_value=""), "студия", ""))
@@ -86,6 +98,7 @@ class TargetTests(unittest.TestCase):
 
     def test_outside_text_is_escaped(self):
         self.assertIn("&lt;i&gt;", cards.target(target(name="<i>", pitch="<i>"), "", ""))
+        self.assertEqual(cards.target_texts(target(pitch="<i>")), ["<i>"])
 
 
 if __name__ == "__main__":

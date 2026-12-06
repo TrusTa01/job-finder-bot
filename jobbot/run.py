@@ -47,7 +47,7 @@ def main() -> None:
         for row in store.due_later(db):  # Позже ⏳: the snoozed card comes back
             if cap_reached(db):
                 break
-            message_id = notify.send_card(notify.format_vacancy(row), row["id"], parse_mode="HTML")
+            message_id = notify.send_vacancy(db, row)
             if message_id is None:
                 break
             store.mark_notified(db, row["id"], message_id)
@@ -55,7 +55,7 @@ def main() -> None:
         for row in db.execute("SELECT * FROM vacancies WHERE status='ready' ORDER BY first_seen").fetchall():
             if cap_reached(db):
                 break  # the rest stays 'ready' and goes out when the 24-hour window frees a slot
-            message_id = notify.send_card(notify.format_vacancy(row), row["id"], parse_mode="HTML")
+            message_id = notify.send_vacancy(db, row)
             if message_id is None:
                 break  # Telegram is unreachable, try again next run
             store.mark_notified(db, row["id"], message_id)
@@ -154,7 +154,7 @@ def main() -> None:
         counts["ready"] += 1
         if not args.no_notify:
             row = db.execute("SELECT * FROM vacancies WHERE id=?", (v["id"],)).fetchone()
-            message_id = notify.send_card(notify.format_vacancy(row), v["id"], parse_mode="HTML")
+            message_id = notify.send_vacancy(db, row)
             if message_id is not None:
                 store.mark_notified(db, v["id"], message_id)
                 counts["sent"] += 1

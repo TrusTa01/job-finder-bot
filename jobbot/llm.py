@@ -173,6 +173,8 @@ def write_letter(profile: str, v: dict, description: str, issue: str, direct_mes
     text = dashes(str(out.get("letter", "")).strip())
     if not direct_message:
         text = with_links(text)
+    elif text and portfolio_line():  # a short message to a vacancy author: one line with the portfolio, no contacts
+        text = text + "\n\n" + portfolio_line()
     return text, ("letter", LETTER_MODEL, LETTER_EFFORT, *_cost(LETTER_MODEL, usage))
 
 

@@ -28,6 +28,15 @@ class LetterLinksTests(unittest.TestCase):
         with mock.patch.dict(llm.CFG, {"letter_links": []}):
             self.assertEqual(llm.portfolio_line(), "")
 
+    def test_direct_message_gets_only_the_offer(self):
+        from jobbot import llm
+        with mock.patch.dict(llm.CFG, {"letter_links": ["Портфолио: https://a.example"], "letter_contacts": ["Telegram: https://t.me/x"]}), \
+                mock.patch.object(llm, "_post", return_value=({"letter": "Здравствуйте! Текст."}, {})), mock.patch.object(llm, "_cost", return_value=(0, 0, 0.0)):
+            dm, _ = llm.write_letter("профиль", {"name": "v"}, "описание", "", direct_message=True)
+            letter, _ = llm.write_letter("профиль", {"name": "v"}, "описание", "")
+        self.assertEqual(dm, "Здравствуйте! Текст.\n\nЕсли интересно, вот моё портфолио: https://a.example")
+        self.assertEqual(letter, "Здравствуйте! Текст.\n\nПортфолио: https://a.example\nTelegram: https://t.me/x")
+
     def test_email_letter_gets_the_offer_and_no_duplicate_portfolio_line(self):
         from jobbot import llm
         from jobbot.outreach import conf

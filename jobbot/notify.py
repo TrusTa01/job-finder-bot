@@ -5,7 +5,7 @@ import time
 
 import requests
 
-from . import cards, settings
+from . import cards, settings, store
 from .filters import CFG, resume_checklist
 
 STACK_WORD = CFG.get("stack_word") or "стек"  # the word before the field on the card: стек for IT, сфера for others
@@ -111,6 +111,73 @@ def send_card(text: str, vacancy_id: str | None = None, markup: dict | None = No
             time.sleep(2)
         time.sleep(1.1)  # stay under Telegram's per-chat rate limit when sending a batch
     return first_id
+
+
+NO_BUTTONS = {"inline_keyboard": []}
+
+
+def send_texts(db, card_id: int | None, texts: list[str]) -> None:
+    """The texts the person copies (letter, message, mail, questionnaire answers) as plain messages right under the card: no code block,
+    so they copy and paste as plain text. Their ids are kept in meta under the card's message id, so drop_texts removes them with it."""
+    if card_id is None:
+        return
+    ids = []
+    for text in texts:
+        if text and text.strip():
+            message_id = send_card(text, markup=NO_BUTTONS)  # no parse_mode: the text goes exactly as written
+            if message_id is not None:
+                ids.append(str(message_id))
+    if ids:
+        store.set_meta(db, f"texts:{card_id}", ",".join(ids))
+
+
+def drop_texts(db, card_id) -> None:
+    """Delete the text messages of a card that is being removed or replaced (best effort: Telegram refuses old messages)."""
+    if not card_id:
+        return
+    saved = store.get_meta(db, f"texts:{card_id}", "")
+    for message_id in filter(str.isdigit, saved.split(",")):
+        call_api("deleteMessage", {"chat_id": settings.get("TELEGRAM_CHAT_ID"), "message_id": int(message_id)})
+    if saved:
+        store.set_meta(db, f"texts:{card_id}", "")
+
+
+def has_texts(db, card_id) -> bool:
+    return bool(card_id and store.get_meta(db, f"texts:{card_id}", ""))
+
+
+def send_vacancy(db, row, prefix: str = "") -> int | None:
+    """A vacancy or channel-post card with its texts under it. Returns the card's message id (None when the card did not go out)."""
+    message_id = send_card(prefix + format_vacancy(row), row["id"], parse_mode="HTML")
+    send_texts(db, message_id, vacancy_texts(row))
+    return message_id
+
+
+def send_target(db, row, markup: dict, prefix: str = "", **layout) -> int | None:
+    """A hidden-market card (layout: reminder, returned) with its texts under it."""
+    message_id = send_card(prefix + format_target(row, **layout), markup=markup, parse_mode="HTML")
+    send_texts(db, message_id, cards.target_texts(row))
+    return message_id
+
+
+def send_order(db, row, markup: dict, **layout) -> int | None:
+    """A freelance order card (layout: returned) with its bid under it."""
+    from .freelance import card
+    message_id = send_card(format_order(row, **layout), markup=markup, parse_mode="HTML")
+    send_texts(db, message_id, card.order_texts(row))
+    return message_id
+
+
+def order_texts(row) -> list[str]:
+    from .freelance import card
+    return card.order_texts(row)
+
+
+def vacancy_texts(row) -> list[str]:
+    """The texts that go under a vacancy card (the questionnaire answers only when the vacancy has a questionnaire)."""
+    if str(row["id"]).startswith("tg:"):
+        return cards.telegram_post_texts(row)
+    return cards.vacancy_texts(row, ready_answers() if row["has_test"] else "")
 
 
 def format_telegram_post(row) -> str:
