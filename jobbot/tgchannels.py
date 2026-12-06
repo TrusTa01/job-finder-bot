@@ -177,7 +177,7 @@ def check(db, send: bool = True) -> int:
                 "id": key, "published_at": p["date"], "name": lines[0][:100] if lines else "", "employer": {"name": channel},
                 "area": {"name": ""}, "experience": {"name": ""}, "alternate_url": f"https://t.me/{p['post']}",
             }
-            result = candidates.handle(db, profile, entry, p["text"], direct_message=True, snippet=" ".join(lines)[:500])
+            result = candidates.handle(db, profile, entry, p["text"], direct_message=True, snippet=" ".join(lines)[:2000])
             if result == candidates.BUDGET:
                 return reported
             reported += result == candidates.SENT

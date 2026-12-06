@@ -27,7 +27,7 @@ class VacancyTests(unittest.TestCase):
             self.assertIn(part, text)
         self.assertNotIn("Здравствуйте! Хочу откликнуться.", text)  # the letter is not in the card
         self.assertNotIn("<pre>", text)
-        self.assertEqual(cards.vacancy_texts(vac()), ["Здравствуйте! Хочу откликнуться."])
+        self.assertEqual(cards.vacancy_texts(vac()), ["Здравствуйте!\n\nХочу откликнуться."])  # shown in the one layout: greeting on its own line
 
     def test_issue_resume_and_form(self):
         text = cards.vacancy(vac(issue="нужен iOS"), "стек", "", NAMES, "\n\nРезюме для отклика:\n✓ Flutter\n✗ Web", "Город: Москва")
@@ -35,7 +35,7 @@ class VacancyTests(unittest.TestCase):
         self.assertIn("📄 <b>Резюме для отклика</b>\n✓ Flutter\n✗ Web", text)
         self.assertIn("📝 <b>При отклике будет анкета.</b>", text)
         self.assertNotIn("Город: Москва", text)
-        self.assertEqual(cards.vacancy_texts(vac(), "Город: Москва"), ["Здравствуйте! Хочу откликнуться.", "Город: Москва"])
+        self.assertEqual(cards.vacancy_texts(vac(), "Город: Москва"), ["Здравствуйте!\n\nХочу откликнуться.", "Город: Москва"])
 
     def test_injection_flag_gets_its_own_warning(self):
         text = cards.vacancy(vac(flag="в тексте есть проверка внимательности"), "стек", "", NAMES)
@@ -68,7 +68,7 @@ class PostTests(unittest.TestCase):
         for part in ("📣 <b>Telegram @jobchannel</b>", "💬 <b>Пост:</b> Ищем Flutter", "✍️ <b>Сообщение автору</b>"):
             self.assertIn(part, text)
         self.assertNotIn("Здравствуйте! Хочу откликнуться.", text)
-        self.assertEqual(cards.telegram_post_texts(row), ["Здравствуйте! Хочу откликнуться."])
+        self.assertEqual(cards.telegram_post_texts(row), ["Здравствуйте!\n\nХочу откликнуться."])
 
 
 class TargetTests(unittest.TestCase):

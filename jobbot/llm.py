@@ -12,6 +12,7 @@ import yaml
 
 from . import settings
 from .filters import CFG
+from .text import tidy_paragraphs
 
 URL = "https://api.deepseek.com/chat/completions"
 SCREEN_MODEL, SCREEN_EFFORT = "deepseek-flash", "none"
@@ -176,19 +177,6 @@ def write_letter(profile: str, v: dict, description: str, issue: str, direct_mes
     elif text and portfolio_line():  # a short message to a vacancy author: one line with the portfolio, no contacts
         text = text + "\n\n" + portfolio_line()
     return text, ("letter", LETTER_MODEL, LETTER_EFFORT, *_cost(LETTER_MODEL, usage))
-
-
-_GREETING = re.compile(r"^(Здравствуйте!|[^\n!]{1,40}, здравствуйте!)[ \t]+(?=\S)", re.I)
-
-
-def tidy_paragraphs(text: str) -> str:
-    """The layout is the code's job, not the model's: the greeting on its own line and exactly one blank line between paragraphs,
-    whether the model wrote single line breaks, double ones or none after the greeting."""
-    paragraphs = [p.strip() for p in re.split(r"\n+", text.strip()) if p.strip()]
-    match = _GREETING.match(paragraphs[0]) if paragraphs else None
-    if match:
-        paragraphs[0:1] = [paragraphs[0][: match.end()].strip(), paragraphs[0][match.end():].strip()]
-    return "\n\n".join(paragraphs)
 
 
 def _lines(key: str) -> list[str]:

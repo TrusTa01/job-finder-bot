@@ -5,6 +5,11 @@ config, no network, so tests can import it. Everything that came from outside is
 The freelance order card has its own module (freelance/card.py) with the same conventions."""
 from html import escape
 
+from .text import clip, tidy_paragraphs
+
+POST_SHOWN = 800       # characters of a channel post shown in its card
+POST_OLD_CAP = 500     # older posts were saved cut at exactly this length, in the middle of a word
+
 COPY_HINT = "<i>(отдельным сообщением ниже, копируется как обычный текст)</i>"
 FITS = {"yes": "🟢 Подходит", "maybe": "🟡 Возможно"}
 
@@ -49,7 +54,14 @@ def vacancy(row, stack_word: str, stack_label: str, format_names: dict, resume_t
 
 def vacancy_texts(row, form_answers: str = "") -> list[str]:
     """The texts of a vacancy card, in the order the card names them: the letter, then the basic answers for the questionnaire."""
-    return [t for t in (row["letter"], form_answers) if t and t.strip()]
+    letter = tidy_paragraphs(row["letter"])  # old letters were saved in whatever layout the model chose
+    return [t for t in (letter, form_answers) if t and t.strip()]  # the answers are "question: answer" lines: left as they are
+
+
+def _post_text(snippet) -> str:
+    """The post text for the card: cut at a word with "…" (a post saved with the old 500-character cut gets the same treatment)."""
+    snippet = snippet or ""
+    return clip(snippet, POST_OLD_CAP - 1 if len(snippet) == POST_OLD_CAP else POST_SHOWN)
 
 
 def telegram_post(row, stack_word: str, stack_label: str, resume_text: str = "") -> str:
@@ -59,13 +71,14 @@ def telegram_post(row, stack_word: str, stack_label: str, resume_text: str = "")
     if row["reason"]:
         out.append(e(row["reason"]))
     out += _warning(row)
-    out += ["", f"💬 <b>Пост:</b> {e(row['snippet'])}", "", f"✍️ <b>Сообщение автору</b> <i>(в личные или по контактам из поста; отдельным сообщением ниже, копируется как обычный текст)</i>",
+    out += ["", f"💬 <b>Пост:</b> {e(_post_text(row['snippet']))}", "", f"✍️ <b>Сообщение автору</b> <i>(в личные или по контактам из поста; отдельным сообщением ниже, копируется как обычный текст)</i>",
             "", f"🔗 {e(row['url'])}"] + _resume_block(resume_text)
     return "\n".join(out)
 
 
 def telegram_post_texts(row) -> list[str]:
-    return [row["letter"]] if row["letter"] and row["letter"].strip() else []
+    letter = tidy_paragraphs(row["letter"])
+    return [letter] if letter else []
 
 
 def target(row, kind: str, variant: str, reminder: bool = False, returned: bool = False) -> str:
@@ -94,4 +107,4 @@ def target(row, kind: str, variant: str, reminder: bool = False, returned: bool 
 
 def target_texts(row) -> list[str]:
     """The chat message, then the e-mail letter (the subject stays in the card as a one-line <code>)."""
-    return [t for t in (row["pitch"], row["mail_pitch"]) if t and t.strip()]
+    return [t for t in (tidy_paragraphs(row["pitch"]), row["mail_pitch"]) if t and t.strip()]  # the mail ends with signature lines: kept as saved
