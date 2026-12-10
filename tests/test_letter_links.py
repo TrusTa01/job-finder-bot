@@ -28,6 +28,23 @@ class LetterLinksTests(unittest.TestCase):
         with mock.patch.dict(llm.CFG, {"letter_links": []}):
             self.assertEqual(llm.portfolio_line(), "")
 
+    def test_pitch_gives_the_resume_too(self):
+        from jobbot import llm
+        with mock.patch.dict(llm.CFG, {"letter_links": ["Портфолио: https://p.example", "Резюме: https://cv.example"]}):
+            self.assertEqual((llm.portfolio_url(), llm.resume_url()), ("https://p.example", "https://cv.example"))
+            self.assertEqual(llm.portfolio_line(), "Если интересно, вот моё портфолио: https://p.example\nРезюме: https://cv.example")
+        with mock.patch.dict(llm.CFG, {"letter_links": ["Резюме: https://cv.example"]}):  # the resume alone is not taken for the portfolio
+            self.assertEqual(llm.portfolio_line(), "Если интересно, вот моё резюме: https://cv.example")
+
+    def test_email_signature_does_not_repeat_the_resume(self):
+        from jobbot import llm
+        from jobbot.outreach import conf
+        sig = ["Юрий", "Портфолио: https://p.example", "Резюме: https://cv.example"]
+        with mock.patch.dict(llm.CFG, {"letter_links": ["Портфолио: https://p.example", "Резюме: https://cv.example"]}), \
+                mock.patch.object(conf, "signature_lines", return_value=sig):
+            out = conf.signed("Текст.")
+        self.assertEqual(out, "Текст.\n\nЕсли интересно, вот моё портфолио: https://p.example\nРезюме: https://cv.example\n\nС уважением,\nЮрий")
+
     def test_direct_message_gets_only_the_offer(self):
         from jobbot import llm
         with mock.patch.dict(llm.CFG, {"letter_links": ["Портфолио: https://a.example"], "letter_contacts": ["Telegram: https://t.me/x"]}), \

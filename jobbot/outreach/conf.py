@@ -105,8 +105,8 @@ def signature_lines() -> list[str]:
 def signed(letter: str) -> str:
     """The e-mail letter with the portfolio offer (when config `letter_links` has a URL), the sign-off and the signature lines."""
     from .. import llm
-    url = llm.portfolio_url()
-    lines = [x for x in signature_lines() if not (url and x.endswith(url))]  # the offer already carries this URL
+    urls = [u for u in (llm.portfolio_url(), llm.resume_url()) if u]
+    lines = [x for x in signature_lines() if not any(x.endswith(u) for u in urls)]  # the offer already carries these URLs
     offer = llm.portfolio_line()
     return letter.rstrip() + ("\n\n" + offer if offer else "") + "\n\nС уважением" + ("," if lines else "") + "".join("\n" + line for line in lines)
 
