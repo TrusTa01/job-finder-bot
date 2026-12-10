@@ -9,7 +9,7 @@ import math
 import sys
 import time
 
-from .. import alerts, limits, llm, notify, store
+from .. import alerts, limits, llm, notify, snoozed, store
 from . import attachments, conf, filters, guard, orders
 from .adapters import AdapterError, adapters
 
@@ -292,6 +292,11 @@ def main() -> None:
     args = ap.parse_args()
     alerts.enabled = not args.no_notify
     db = store.connect()
+    if not args.no_notify:
+        try:
+            snoozed.check(db)  # snoozed cards of switched-off sections: this cron line runs around the clock, so they are asked about here
+        except Exception as e:  # noqa: BLE001 - a failed question must not stop the order pass
+            print(f"snoozed check failed: {type(e).__name__}")
     if not conf.enabled(db):
         print("freelance is off: /freelance_on in the chat or freelance.enabled in config.yaml")
         return

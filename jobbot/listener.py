@@ -8,12 +8,13 @@ If Telegram refuses to delete (messages older than 48 hours), the text is replac
 import html
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 
 import requests
 
-from . import candidates, getmatch, habr, hh, limits, llm, notify, redraw, settings, stats, store, tgchannels, trudvsem
+from . import candidates, getmatch, habr, hh, limits, llm, notify, redraw, settings, snoozed, stats, store, tgchannels, trudvsem
 from .filters import CFG, SOURCE_NAMES, WORK_FORMATS, set_source, source_on
 from .freelance import conf as freelance_conf, orders as freelance_orders
 from .freelance.adapters import adapters as freelance_adapters
@@ -61,6 +62,8 @@ def _handle(callback: dict, chat: str) -> None:
         _freelance_switch(data[len("fx:"):], target)
     elif data == "rb:cancel":
         _rebuild_cancel(target)
+    elif data in ("snz:yes", "snz:no"):
+        _snoozed_answer(data == "snz:yes", target)
     elif data.startswith("ch:del:"):
         _channel_remove(data[len("ch:del:"):], target)
     elif data.startswith("hlp:"):
@@ -74,6 +77,21 @@ def _handle(callback: dict, chat: str) -> None:
         if name in SOURCE_NAMES:
             set_source(name, not source_on(name))
         _call("editMessageReplyMarkup", {**target, "reply_markup": _switch_markup()})
+
+
+def _snoozed_answer(yes: bool, target: dict) -> None:
+    """Да or Нет on the question about snoozed cards of a switched-off section (jobbot/snoozed.py). Sending dozens of cards
+    takes a minute, so it runs in a thread and the other buttons keep working meanwhile."""
+    _call("editMessageText", {**target, "text": "Возвращаю отложенные карточки…" if yes else "Убираю отложенные карточки…", "reply_markup": {"inline_keyboard": []}})
+
+    def work():
+        try:
+            result = snoozed.answer(store.connect(), yes)
+        except Exception as e:  # noqa: BLE001 - the thread must not die silently
+            result = f"Не получилось: {type(e).__name__}. Спрошу снова при следующей проверке."
+        _call("editMessageText", {**target, "text": result})
+
+    threading.Thread(target=work, daemon=True).start()
 
 
 def _target_allows(status: str, action: str) -> bool:
