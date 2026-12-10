@@ -32,10 +32,10 @@ Reading a hundred postings to find the five that fit is slow, and generic cover 
 ## What a card looks like
 
 <div align="center">
-<img src="docs/screenshots/card.png" width="320" alt="A vacancy card in Telegram: verdict, reason, draft letter, resume checklist and buttons"/>
+<img src="docs/screenshots/card.en.png" width="320" alt="A vacancy card in Telegram: verdict, reason, draft letter, resume checklist and buttons"/>
 </div>
 
-A real card from my copy of the bot (company name and vacancy number blurred). The model rated the vacancy `maybe` with low priority and explained why: Flutter is only part of the stack, PHP and Go are required. The letter names what matches and says plainly that PHP and Go are new to me, instead of claiming them.
+A card from my copy of the bot, translated into English; the company name, avatar and vacancy link are placeholders. The model rated the vacancy `maybe` with low priority and explained why: Flutter is only part of the stack, PHP and Go are required. The letter names what matches and says plainly that PHP and Go are new to me, instead of claiming them.
 
 ## At a glance
 
