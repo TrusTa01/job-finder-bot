@@ -99,6 +99,21 @@ class RebuildOrdersTests(unittest.TestCase):
         self.assertEqual(self.status("notified")["bid"], "старый")
 
 
+class RetireCardTests(unittest.TestCase):
+    """The old card goes away even when its first show was long ago: a returned card is a fresh message."""
+
+    def test_deletion_is_tried_whatever_the_first_show_time(self):
+        row = {"message_id": 5, "notified_at": int(time.time()) - 5 * 86400}
+        with mock.patch.object(rb.notify, "call_api", return_value={"ok": True}) as api, mock.patch.object(rb.settings, "get", return_value="1"):
+            rb._retire_old_card(row)
+        self.assertEqual([c.args[0] for c in api.call_args_list], ["deleteMessage"])
+
+    def test_text_is_replaced_when_telegram_refuses(self):
+        with mock.patch.object(rb.notify, "call_api", return_value={"ok": False}) as api, mock.patch.object(rb.settings, "get", return_value="1"):
+            rb._retire_old_card({"message_id": 5, "notified_at": 0})
+        self.assertEqual([c.args[0] for c in api.call_args_list], ["deleteMessage", "editMessageText"])
+
+
 class PickTests(unittest.TestCase):
     """--last N takes the N newest over all sections together; --days cuts by age first."""
 

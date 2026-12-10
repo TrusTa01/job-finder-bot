@@ -44,12 +44,13 @@ def _entry(row) -> dict:
 
 def _retire_old_card(row, note: str = "Письмо обновлено, новая карточка ниже.") -> None:
     """Remove the card the user already has: delete it if Telegram allows (under 48 hours), otherwise replace its text.
-    Cards sent before message ids were stored have no id and stay in the chat."""
+    Deletion is always tried first: notified_at is the first show, and a card returned later (Позже, the snoozed question)
+    keeps it, so its age says nothing about the message in the chat. Cards sent before message ids were stored have no id
+    and stay in the chat."""
     if not row["message_id"]:
         return
     target = {"chat_id": settings.get("TELEGRAM_CHAT_ID"), "message_id": row["message_id"]}
-    young = row["notified_at"] and time.time() - row["notified_at"] < 48 * 3600
-    if young and notify.call_api("deleteMessage", target).get("ok"):
+    if notify.call_api("deleteMessage", target).get("ok"):
         return
     notify.call_api("editMessageText", {**target, "text": note, "reply_markup": {"inline_keyboard": []}})
 
