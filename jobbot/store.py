@@ -43,6 +43,9 @@ CREATE TABLE IF NOT EXISTS orders (
     key TEXT UNIQUE NOT NULL,      -- <exchange>:<id on the exchange>
     exchange TEXT, title TEXT, text TEXT, url TEXT, customer TEXT, category TEXT,
     budget INTEGER, days INTEGER, created INTEGER, expires INTEGER,   -- expires: when the exchange stops taking bids
+    price_cap INTEGER, offers INTEGER,                                -- the highest price the bid form accepts, bids already made
+    form_price INTEGER, form_days INTEGER, form_note TEXT,            -- what to type into the bid form and why
+    form_tasks TEXT, form_title TEXT,                                 -- the form's tasks as JSON [[name, price]] (empty: paid in one go), the order name for the form
     status TEXT NOT NULL,          -- filtered | skipped | new | drafted | notified | sent | later | dead | expired
     fit TEXT, kind TEXT, reason TEXT, question TEXT, hidden TEXT, flag TEXT,
     hours_min REAL, hours_max REAL, price_min INTEGER, price_max INTEGER,
@@ -70,7 +73,8 @@ def connect() -> sqlite3.Connection:
             db.commit()
         except sqlite3.OperationalError:
             pass
-    for table, column in (("found_sources", "tries INTEGER DEFAULT 0"), ("targets", "subject TEXT"), ("targets", "mail_pitch TEXT"), ("orders", "expires INTEGER"), ("orders", "price_note TEXT")):  # columns added after the table was first created
+    for table, column in (("found_sources", "tries INTEGER DEFAULT 0"), ("targets", "subject TEXT"), ("targets", "mail_pitch TEXT"), ("orders", "expires INTEGER"), ("orders", "price_note TEXT"),
+                          ("orders", "price_cap INTEGER"), ("orders", "offers INTEGER"), ("orders", "form_price INTEGER"), ("orders", "form_days INTEGER"), ("orders", "form_note TEXT"), ("orders", "form_tasks TEXT"), ("orders", "form_title TEXT")):  # columns added after the table was first created
         try:
             db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
             db.commit()

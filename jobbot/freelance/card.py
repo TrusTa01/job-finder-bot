@@ -1,5 +1,6 @@
 """The Telegram card of a freelance order, as HTML (bold headings, emoji, the bid in a block that copies with one tap).
 Pure formatting, no config and no network, so it can be tested. Every piece of text that came from outside is escaped."""
+import json
 from html import escape
 
 EXCHANGE_LABELS = {"kwork": "Kwork"}
@@ -13,6 +14,19 @@ def _e(value) -> str:
 
 def money(value: int) -> str:
     return f"{value:,}".replace(",", " ")
+
+
+def _col(row, name):
+    """A column that older rows (and test rows) may not have."""
+    return row[name] if name in row.keys() else None
+
+
+def _form_tasks(row) -> list:
+    """The bid form's tasks [(name, price)]; empty when the order is paid in one go or the row is older than them."""
+    try:
+        return [(str(n), int(p)) for n, p in json.loads(_col(row, "form_tasks") or "[]")]
+    except (ValueError, TypeError):
+        return []
 
 
 def _price_note(row) -> str:
@@ -40,6 +54,7 @@ def _format(row, returned: bool, details: bool) -> str:
     facts = [f"💵 бюджет заказчика {money(row['budget'])} ₽" if row["budget"] else "💵 бюджет не указан"]
     facts += [f"⏱ срок {row['days']} дн."] if row["days"] else []
     facts += [f"👤 {_e(row['customer'])}"] if row["customer"] else []
+    facts += [f"📨 предложений {_col(row, 'offers')}"] if _col(row, "offers") else []
     out.append(" · ".join(facts))
     out += ["", f"{ORDER_FITS.get(row['fit'], _e(row['fit']))}" + (f": {_e(row['reason'])}" if row["reason"] else "")]
     if row["flag"]:
@@ -49,13 +64,16 @@ def _format(row, returned: bool, details: bool) -> str:
     if row["price_min"]:
         out += ["", f"💰 <b>Вилка:</b> {money(row['price_min'])} - {money(row['price_max'])} ₽ "
                     f"<i>(оценка {row['hours_min']:g}-{row['hours_max']:g} ч, {_e(_price_note(row)) or 'по формуле'}, проверьте)</i>"]
+    if _col(row, "form_price"):
+        form = f"стоимость {money(row['form_price'])} ₽" + (f" · срок {row['form_days']} дн." if _col(row, "form_days") else "")
+        out += ["", f"📝 <b>В форму {_e(exchange)}:</b> {form}" + (f" <i>({_e(row['form_note'])})</i>" if _col(row, "form_note") else "")]
+        out += [f"🏷 Название заказа: <code>{_e(row['form_title'])}</code>"] if _col(row, "form_title") else []
+        tasks = _form_tasks(row)
+        out += [f"💳 Оплата: по мере выполнения задач"] + [f"{i}. {_e(name)} · {money(price)} ₽" for i, (name, price) in enumerate(tasks, 1)] \
+            if tasks else ["💳 Оплата: целиком, когда заказ выполнен"]
     if details and row["hidden"]:
         items = [x.strip() for x in str(row["hidden"]).split(";") if x.strip()]
         out += ["", "🧩 <b>Может понадобиться дополнительно:</b>"] + [f"• {_e(x)}" for x in items]
-    if details and row["question"]:
-        items = [x.strip() for x in str(row["question"]).split(chr(10)) if x.strip()]
-        out += ["", f"❓ <b>Вопрос заказчику:</b> {_e(items[0])}"] if len(items) == 1 else \
-               ["", "❓ <b>Вопросы заказчику:</b>"] + [f"{i}. {_e(x)}" for i, x in enumerate(items, 1)]
     if row["bid"]:
         out += ["", "✍️ <b>Предложение</b> <i>(нажмите на текст, чтобы скопировать)</i>", f"<pre>{_e(row['bid'])}</pre>"]
     out += ["", f"🔗 {_e(row['url'])}"]

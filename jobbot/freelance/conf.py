@@ -20,6 +20,9 @@ DEFAULTS = {
     "rates_rub_per_hour": {"mobile": 1500, "web": 1000, "bot": 800},   # the formula: hours + 30%, times the rate
     "markup": 0.3,
     "floor_share": 0.6,                    # how far the price may come down toward the customer's budget or the market: 0.6 = not below 60% of the formula
+    "hours_per_day": 4,                    # hours of work a day on one order: turns the estimate into the term for the bid form
+    "form_days": [1, 2, 3, 4, 5, 6, 7, 10, 14, 21, 30, 45, 60, 75, 90],   # the terms the Kwork bid form offers (availableDurations)
+    "basic_min_rub": 1000,                # a budget below the range gets a basic package at that budget; below this sum it is a placeholder (Kwork shows 500) and gets none
 }
 
 

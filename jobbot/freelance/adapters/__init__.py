@@ -25,6 +25,8 @@ class Order:
     days: int | None = None     # the term the customer gave
     expires: int | None = None  # unix time the exchange stops taking bids (Kwork: date_expire); None when the exchange does not say
     files: list = field(default_factory=list)   # attachments: [{"name": ..., "size": bytes, "url": ...}]; the bot never opens them here
+    price_cap: int | None = None  # the highest price the exchange's bid form accepts (Kwork: possiblePriceLimit); None when unknown
+    offers: int | None = None     # bids already made on the order (Kwork: kwork_count)
 
 
 def adapters() -> dict:

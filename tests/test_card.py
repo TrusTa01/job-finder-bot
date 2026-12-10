@@ -15,8 +15,20 @@ class CardTests(unittest.TestCase):
     def test_layout(self):
         text = card.format_order(row())
         for part in ("🛒 <b>Kwork</b> · бот или Mini App", "<b>Бот для магазина</b>", "💵 бюджет заказчика 8 000 ₽", "⏱ срок 5 дн.", "🟢 Подходит",
-                     "💰 <b>Вилка:</b> 14 500 - 21 000 ₽", "• Админка", "• Хостинг и домен", "❓ <b>Вопрос заказчику:</b>", "<pre>Здравствуйте! Сделаю бота.</pre>"):
+                     "💰 <b>Вилка:</b> 14 500 - 21 000 ₽", "• Админка", "• Хостинг и домен", "<pre>Здравствуйте! Сделаю бота.</pre>"):
             self.assertIn(part, text)
+        self.assertNotIn("Вопрос", text)  # questions to the customer live in the bid itself, not on the card
+
+    def test_bid_form_values_and_offers(self):
+        tasks = '[["Каркас бота и меню", 2000], ["Оплата и подписка", 3000]]'
+        text = card.format_order(row(offers=39, form_price=5000, form_days=7, form_note="базовый пакет за бюджет заказчика",
+                                     form_title="Подключение оплаты к боту", form_tasks=tasks))
+        self.assertIn("📨 предложений 39", text)
+        self.assertIn("📝 <b>В форму Kwork:</b> стоимость 5 000 ₽ · срок 7 дн. <i>(базовый пакет за бюджет заказчика)</i>", text)
+        self.assertIn("🏷 Название заказа: <code>Подключение оплаты к боту</code>", text)
+        self.assertIn("💳 Оплата: по мере выполнения задач\n1. Каркас бота и меню · 2 000 ₽\n2. Оплата и подписка · 3 000 ₽", text)
+        self.assertIn("💳 Оплата: целиком", card.format_order(row(form_price=1500, form_tasks="")))
+        self.assertNotIn("В форму", card.format_order(row()))  # older rows have no such columns
 
     def test_outside_text_is_escaped(self):
         text = card.format_order(row(title="<b>x</b> & <script>", bid="a < b", flag="<i>", reason="1 < 2"))
@@ -42,9 +54,9 @@ if __name__ == "__main__":
 
 
 class LongCardTests(unittest.TestCase):
-    def test_several_questions_are_numbered(self):
+    def test_questions_are_not_on_the_card(self):
         text = card.format_order(row(question="Какая соцсеть?\nНужна ли оплата?"))
-        self.assertIn("❓ <b>Вопросы заказчику:</b>\n1. Какая соцсеть?\n2. Нужна ли оплата?", text)
+        self.assertNotIn("Какая соцсеть?", text)  # the bid asks them itself
 
     def test_too_long_card_drops_extras_but_keeps_the_bid(self):
         bid = "Здравствуйте! " + "Подробный отклик. " * 200

@@ -41,6 +41,9 @@ class ParseTests(unittest.TestCase):
         (o,) = kwork.parse(page([row()]))
         self.assertEqual((o.key, o.title, o.budget, o.days, o.category, o.customer), ("kwork:101", "Приложение на Flutter", 15000, 10, "39", "someone"))
         self.assertEqual(o.url, "https://kwork.ru/projects/101/view")
+        self.assertEqual((o.price_cap, o.offers), (None, None))  # not on the page: unknown
+        (o,) = kwork.parse(page([row(possiblePriceLimit=45000, kwork_count=39)]))
+        self.assertEqual((o.price_cap, o.offers), (45000, 39))
         self.assertIn("«магазин»", o.text)  # entities decoded
         self.assertNotIn("<br>", o.text)
 
@@ -160,19 +163,54 @@ if __name__ == "__main__":
 
 
 class FirstStageTests(unittest.TestCase):
-    CFG = {"rates_rub_per_hour": {"bot": 800}, "markup": 0.3, "floor_share": 0.6}
+    CFG = {"rates_rub_per_hour": {"bot": 800}, "markup": 0.3, "floor_share": 0.6, "basic_min_rub": 1000}
     VERDICT = {"core": "bot with orders", "core_hours": 8}
 
-    def test_offered_when_budget_is_below_range(self):
+    def test_basic_package_at_the_customers_budget(self):
         from jobbot.freelance import run
-        self.assertEqual(run._first_stage("bot", self.VERDICT, (19500, 26000), 5000, self.CFG), ("bot with orders", 5000))  # 8 500 by the formula, down to the budget (floor 5 000)
+        self.assertEqual(run._first_stage("bot", self.VERDICT, (19500, 26000), 5000, self.CFG), ("bot with orders", 5000))
+        self.assertEqual(run._first_stage("bot", {"core": "x", "core_hours": 40}, (19500, 26000), 3000, self.CFG), ("x", 3000))  # even below the formula for its hours
+        self.assertEqual(run._first_stage("bot", {"core": "", "core_hours": 0}, (19500, 26000), 5000, self.CFG), (run.BASIC_WHOLE, 5000))  # nothing to cut: the order as described
+
+    def test_bid_form_values(self):
+        from jobbot.freelance import run
+        cfg = {"hours_per_day": 4, "form_days": [1, 2, 3, 4, 5, 6, 7, 10, 14, 21, 30]}
+        # basic package: the customer's budget, the term of its own hours (8 h = 2 days)
+        self.assertEqual(run._form((19500, 26000), ("x", 5000), 15000, 30, 8, 10, cfg), (5000, 2, "базовый пакет за бюджет заказчика"))
+        # no package: the bottom of the range; 30 h = 8 days, rounded up to the next term the form offers
+        self.assertEqual(run._form((19500, 26000), None, 60000, 30, 0, 10, cfg), (19500, 10, "нижняя граница вилки"))
+        # the form refuses more than the cap; a term longer than the customer's is pointed out
+        price, days, note = run._form((19500, 26000), None, 1500, 60, 0, 10, cfg)
+        self.assertEqual((price, days), (1500, 21))
+        self.assertIn("больше 1 500 ₽, полную цену", note)
+        self.assertIn("больше 900 ₽, полную цену", run._form((19500, 26000), None, 900, 30, 0, 10, cfg)[2])
+        self.assertIn("дольше срока заказчика (10 дн.)", note)
+        self.assertEqual(run._form(None, None, 1500, 30, 0, 10, cfg), (None, None, ""))  # no range: nothing to suggest
+        self.assertEqual(run._form((19500, 26000), None, None, 0, 0, None, cfg)[:2], (19500, None))  # no hours: no term
+
+    def test_form_tasks_sum_to_the_price(self):
+        from jobbot.freelance import run
+        tasks = run._tasks([("a", 2), ("b", 5), ("c", 3)], 5500)
+        self.assertEqual([n for n, _ in tasks], ["a", "b", "c"])
+        self.assertEqual(sum(p for _, p in tasks), 5500)
+        self.assertTrue(all(p >= run.TASK_MIN for _, p in tasks))
+        self.assertEqual(run._tasks([("a", 1), ("b", 30)], 3000), [("a", 500), ("b", 2500)])  # a tiny task still costs the minimum
+        many = run._tasks([(str(i), 1) for i in range(6)], 3000)  # six tasks of at least 500 would need exactly 3000: kept
+        self.assertEqual(sum(p for _, p in many), 3000)
+        self.assertEqual(len(run._tasks([(str(i), 1) for i in range(6)], 3200)), 6)
+
+    def test_small_or_single_task_is_paid_in_one_go(self):
+        from jobbot.freelance import run
+        self.assertEqual(run._tasks([("a", 1), ("b", 1)], 2500), [])  # below SPLIT_FROM
+        self.assertEqual(run._tasks([("a", 1)], 9000), [])  # one task: nothing to split
+        self.assertEqual(run._tasks([], 9000), [])
+        self.assertEqual(run._tasks([("a", 1), ("b", 1)], None), [])
 
     def test_not_offered_without_reason(self):
         from jobbot.freelance import run
-        for budget in (None, 0, 19500, 30000):
+        for budget in (None, 0, 500, 999, 19500, 30000):  # no budget, a placeholder, or enough for the range
             self.assertIsNone(run._first_stage("bot", self.VERDICT, (19500, 26000), budget, self.CFG))
-        self.assertIsNone(run._first_stage("bot", {"core": "", "core_hours": 8}, (19500, 26000), 5000, self.CFG))
-        self.assertIsNone(run._first_stage("bot", {"core": "x", "core_hours": 40}, (19500, 26000), 5000, self.CFG))  # not cheaper even at the floor
+        self.assertIsNone(run._first_stage("bot", self.VERDICT, None, 5000, self.CFG))  # no range to compare with
 
 
 class CollectTests(unittest.TestCase):

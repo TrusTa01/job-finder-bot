@@ -211,6 +211,28 @@ def _cancelled() -> bool:
     return (bool(_RUN["msg"]) and _read(CANCEL) == _RUN["msg"]) or _replaced()
 
 
+RETRY_PAUSES = (0, 5, 15, 40)  # Telegram goes through a proxy that drops now and then: the end of a run must still reach the chat
+
+
+def _api_retry(method: str, payload: dict) -> dict:
+    """A Telegram call that is tried again after a pause when there was no answer at all (no connection).
+    An answer, even a refusal, is returned at once."""
+    for pause in RETRY_PAUSES:
+        time.sleep(pause)
+        answer = notify.call_api(method, payload)
+        if answer:
+            return answer
+    return {}
+
+
+def _send(text: str) -> None:
+    """The run's summary, tried again like _api_retry when Telegram is out of reach."""
+    for pause in RETRY_PAUSES:
+        time.sleep(pause)
+        if notify.send(text):
+            return
+
+
 def _close_cancel_button() -> None:
     """This run's "rebuild started" message with the cancel button is deleted once the run is over."""
     try:
@@ -221,8 +243,8 @@ def _close_cancel_button() -> None:
             CANCEL.unlink(missing_ok=True)  # the flag was for this run
         if _RUN["msg"]:
             target = {"chat_id": settings.get("TELEGRAM_CHAT_ID"), "message_id": int(_RUN["msg"])}
-            if not notify.call_api("deleteMessage", target).get("ok"):  # cannot be deleted: at least take the button away
-                notify.call_api("editMessageReplyMarkup", {**target, "reply_markup": {"inline_keyboard": []}})
+            if not _api_retry("deleteMessage", target).get("ok"):  # cannot be deleted (or no connection at all): at least take the button away
+                _api_retry("editMessageReplyMarkup", {**target, "reply_markup": {"inline_keyboard": []}})
     except Exception:
         pass  # a stale button is harmless: pressing it says the rebuild is over
 
@@ -328,18 +350,18 @@ def main() -> None:
     orders_part = f"; заказы обновлено {o_done}, не удалось {o_failed}, убрано как неподходящие {o_removed}" if open_orders else ""
     if not rows and not t_done and not o_done and not o_removed:
         if whole:
-            notify.send(f"Пересобирать нечего. Убрано вакансий, не подходящих под критерии: {len(rejected)}"
+            _send(f"Пересобирать нечего. Убрано вакансий, не подходящих под критерии: {len(rejected)}"
                         + (", открытых заказов нет" if open_orders is not None and not open_orders else "") + ".")
         return
     print(f"rebuilt: {done}, failed: {failed}")
     head = "Пересборка остановлена: достигнут суточный лимит расходов на ИИ (поднять: /limit_budget). Сделано:" if _BUDGET["hit"] else "Пересборка готова:"
     if _replaced():
-        notify.send(f"Прошлая пересборка остановлена, вместо неё идёт новая. Прошлая успела обновить вакансий {done}"
+        _send(f"Прошлая пересборка остановлена, вместо неё идёт новая. Прошлая успела обновить вакансий {done}"
                     + (f", скрытый рынок {t_done}" if targets_too else "") + (f", заказы {o_done}" if open_orders else "") + ".")
     elif _cancelled():
-        notify.send(f"Пересборка отменена: вакансий обновлено {done}" + (f", скрытый рынок обновлено {t_done}" if targets_too else "") + (f", заказы обновлено {o_done}" if open_orders else "") + ". Остальные остались как были.")
+        _send(f"Пересборка отменена: вакансий обновлено {done}" + (f", скрытый рынок обновлено {t_done}" if targets_too else "") + (f", заказы обновлено {o_done}" if open_orders else "") + ". Остальные остались как были.")
     elif whole:
-        notify.send(
+        _send(
             f"{head} вакансий обновлено {done}, не удалось {failed}; скрытый рынок обновлено {t_done}, не удалось {t_failed}"
             + (f" (из них {t_quiet} ещё не отправлялись: у них новый текст, карточка придёт в обычном порядке)" if t_quiet else "") + orders_part + "; "
             f"убрано по текущим критериям {len(rejected)} (вернуть: /restore). "

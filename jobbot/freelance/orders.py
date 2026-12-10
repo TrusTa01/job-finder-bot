@@ -4,7 +4,7 @@ import time
 
 from .adapters import Order
 
-FIELDS = ("key", "exchange", "title", "text", "url", "customer", "category", "budget", "days", "created", "expires")
+FIELDS = ("key", "exchange", "title", "text", "url", "customer", "category", "budget", "days", "created", "expires", "price_cap", "offers")
 
 
 def known_keys(db) -> set[str]:

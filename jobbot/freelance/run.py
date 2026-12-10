@@ -5,6 +5,7 @@ Usage: python -m jobbot.freelance.run [--no-notify]
 """
 import argparse
 import json
+import math
 import sys
 import time
 
@@ -23,6 +24,8 @@ def _refresh(db, row, order, cfg: dict) -> None:
     only because bids were closed (the customer reposted it)."""
     if row["expires"] != order.expires:
         orders.update(db, row["id"], expires=order.expires, created=order.created)
+    if (row["offers"], row["price_cap"]) != (order.offers, order.price_cap):  # bids keep coming in; the cap moves with the budget
+        orders.update(db, row["id"], offers=order.offers, price_cap=order.price_cap)
     if row["status"] == "filtered" and row["reason"] in DATE_REASONS and not filters.skip_reason(order, cfg):
         orders.update(db, row["id"], status="new", reason="", text=order.text, expires=order.expires, created=order.created,
                       files=json.dumps(order.files, ensure_ascii=False) if order.files else "")
@@ -49,7 +52,7 @@ def collect(db, cfg: dict) -> dict:
     """New orders of every switched-on exchange: stored as `new`, or as `filtered` with the reason. Known orders are
     refreshed, and ones that left the exchange expire."""
     out = {"new": 0, "filtered": 0, "failed": 0, "gone": 0}
-    rows = {r["key"]: r for r in db.execute("SELECT id, key, status, reason, expires, category FROM orders")}
+    rows = {r["key"]: r for r in db.execute("SELECT id, key, status, reason, expires, category, offers, price_cap FROM orders")}
     known = set(rows)
     for name, adapter in adapters().items():
         if not conf.exchange_on(db, name):
@@ -95,34 +98,91 @@ def _questions(verdict: dict) -> str:
     return chr(10).join(clean[:5])
 
 
+BASIC_WHOLE = "задача в том объёме, как она описана в заказе, без дополнительных пунктов"
+
+
 def _first_stage(kind: str, verdict: dict, price, budget, cfg: dict):
-    """A cut-down first version for a customer whose stated budget is below the range: (what it holds, its price) or None.
-    Its price is the formula for its hours, brought down toward the budget but not below floor_share of that formula:
-    the model never invents it."""
-    if not price or not budget or budget >= price[0]:
+    """The basic package for a customer whose stated budget is below the range: (what it holds, its price) or None.
+    While there are no reviews yet, orders are taken at the customer's own budget: the basic package costs exactly that
+    budget and holds the cut-down first version (or the order as described when there is nothing to cut), and the full
+    range is offered next to it. A budget below basic_min_rub is a placeholder (Kwork shows 500) and gets no package."""
+    if not price or not budget or budget >= price[0] or budget < cfg.get("basic_min_rub", 1000):
         return None
     core = " ".join(str(verdict.get("core") or "").split())[:200]
-    hours = _number(verdict.get("core_hours"))
-    stage = filters.price_range(kind, hours, hours, cfg) if core else None
-    if not stage:
-        return None
-    cost = min(stage[1], max(filters._r500(stage[1] * cfg["floor_share"]), filters._r500(budget)))
-    return (core, cost) if cost < price[0] else None
+    return (core or BASIC_WHOLE, int(budget))
 
 
-def _estimate(price, hidden: str, question: str, budget=None, stage=None) -> str:
+def _form(price, stage, cap, hours: float, stage_hours: float, customer_days, cfg: dict) -> tuple:
+    """What to type into the exchange's bid form, which takes one price and one term from its own list:
+    (price, days, note). The price is the basic package (the customer's budget) or the bottom of the range, never above
+    what the form accepts; the term is the hours of that package at hours_per_day, rounded up to the next term the form offers."""
+    if stage:
+        target, note, need = stage[1], "базовый пакет за бюджет заказчика", stage_hours or hours
+    elif price:
+        target, note, need = price[0], "нижняя граница вилки", hours
+    else:
+        return None, None, ""
+    if cap and target > cap:
+        cap_text = f"{cap:,}".replace(",", " ")
+        target, note = cap, f"биржа не даёт поставить больше {cap_text} ₽, полную цену обсуждайте в переписке"
+    days = None
+    if need:
+        days = next((d for d in cfg["form_days"] if d >= math.ceil(need / cfg["hours_per_day"])), cfg["form_days"][-1])
+        if customer_days and days > customer_days:
+            note += f"; это дольше срока заказчика ({customer_days} дн.)"
+    return target, days, note
+
+
+TASK_MIN = 500         # the Kwork bid form takes no task cheaper than this
+SPLIT_FROM = 3000      # below this sum the bid is paid in one go: splitting a small order only adds steps
+
+
+def _tasks(raw: list, total) -> list:
+    """The work of the form price split into tasks for the bid form: [(name, price)], prices summing exactly to total.
+    raw is the model's [(name, hours)]; hours only weigh the tasks. Empty when the order is paid in one go: a small
+    sum, fewer than two tasks, or too little money for two tasks of the minimum price."""
+    items = [(name, hours if hours > 0 else 1) for name, hours in raw if name]
+    if not total or total < SPLIT_FROM:
+        return []
+    while len(items) > 2 and len(items) * TASK_MIN > total:  # too many for the money: fold the smallest into its neighbour
+        i = min(range(len(items)), key=lambda k: items[k][1])
+        j = i - 1 if i else 1
+        items[j] = (items[j][0], items[j][1] + items[i][1])
+        del items[i]
+    if len(items) < 2:
+        return []
+    weight = sum(h for _, h in items)
+    prices = [max(TASK_MIN, round(total * h / weight / 100) * 100) for _, h in items[:-1]]
+    rest = total - sum(prices)
+    while rest < TASK_MIN:  # the rounding up to the minimum ate the last task: take it back from the biggest
+        k = prices.index(max(prices))
+        if prices[k] - 100 < TASK_MIN:
+            return []
+        prices[k] -= 100
+        rest += 100
+    return [(name, price) for (name, _), price in zip(items, prices + [rest])]
+
+
+def _estimate(price, hidden: str, question: str, budget=None, stage=None, days=None, form_price=None, capped=False) -> str:
     """The figures for the bid writer, worked out here so the model never invents them."""
     money = lambda value: f"{value:,}".replace(",", " ")
-    lines = [f"Вилка цены: от {money(price[0])} до {money(price[1])} рублей." if price else "Вилки цены нет: цену не называй.",
-             "Срок: конкретных дат не называй, срок уточнится после ответа заказчика."]
+    term = (f"Срок {'базового пакета' if stage else 'работы'}: {days} дней, назови его." if days else
+            "Срок: конкретных дат не называй, срок уточнится после ответа заказчика.")
+    lines = [f"Вилка цены: от {money(price[0])} до {money(price[1])} рублей." if price else "Вилки цены нет: цену не называй.", term]
     if stage:
-        lines.append(f"Бюджет заказчика {money(budget)} рублей, ниже вилки. Первый этап: {stage[0]}; цена первого этапа {money(stage[1])} рублей.")
+        lines.append(f"Бюджет заказчика {money(budget)} рублей, ниже вилки. Базовый пакет за его бюджет: {stage[0]}; цена базового пакета {money(stage[1])} рублей.")
     if hidden:
         lines.append(f"Не входит в вилку, можно обсудить отдельно: {hidden}.")
     if question:
         lines.append("Вопросы заказчику:" + "".join(f"{chr(10)}{i}. {q}" for i, q in enumerate(question.split(chr(10)), 1)))
     else:
         lines.append("Вопросы заказчику: придумай сам, по существу задачи.")
+    if form_price and not capped:
+        what = "базовый пакет" if stage else "полный объём по нижней границе вилки"
+        lines.append(f"В форму биржи ставится цена {money(form_price)} рублей: {what}. Задачи для формы (tasks) разбивают именно эту работу, "
+                     "ровно то, что в отклике сказано про эту сумму, ничего сверх.")
+    else:
+        lines.append("Задачи для формы не нужны: верни пустой список tasks.")
     return chr(10).join(lines)
 
 
@@ -157,8 +217,14 @@ def draft_order(db, row, profile: str, cfg: dict) -> dict:
     price, price_note = filters.quote(filters.price_range(kind, low, high, cfg), row["budget"], int(_number(verdict.get("market_rub"))), cfg)
     hidden, question = _text_list(verdict.get("hidden")), _questions(verdict)
     stage = _first_stage(kind, verdict, price, row["budget"], cfg)
-    bid, usage = llm.write_bid(profile, order, _estimate(price, hidden, question, row["budget"], stage))
+    cap = row["price_cap"] if "price_cap" in row.keys() else None
+    form_price, form_days, form_note = _form(price, stage, cap, high,
+                                             _number(verdict.get("core_hours")) if verdict.get("core") else 0, row["days"], cfg)
+    intended = stage[1] if stage else (price[0] if price else None)
+    capped = bool(cap and intended and intended > cap)  # the form price is the exchange's ceiling, not a piece of work: no tasks for it
+    bid, form, usage = llm.write_bid(profile, order, _estimate(price, hidden, question, row["budget"], stage, form_days, form_price, capped))
     store.log_usage(db, *usage)
+    tasks = [] if capped else _tasks(form["tasks"], form_price)
     if not bid:  # an empty answer would be asked for again every pass until the order expires: end it here
         return {"status": "skipped", "fit": verdict["fit"], "reason": "модель не написала предложение"}
     flags = []
@@ -170,7 +236,9 @@ def draft_order(db, row, profile: str, cfg: dict) -> dict:
     flags += [problem + ": уберите это перед отправкой" for problem in guard.bid_problems(bid, f"{row['title']} {row['text']} {order.get('attach_text') or ''}")]
     return {"status": "drafted", "fit": verdict["fit"], "kind": kind, "reason": reason, "question": question, "hidden": hidden,
             "flag": ". ".join(flags), "hours_min": low, "hours_max": high, "price_min": price[0] if price else None,
-            "price_max": price[1] if price else None, "price_note": price_note, "bid": bid}
+            "price_max": price[1] if price else None, "price_note": price_note, "bid": bid,
+            "form_price": form_price, "form_days": form_days, "form_note": form_note,
+            "form_tasks": json.dumps(tasks, ensure_ascii=False) if tasks else "", "form_title": form["title"]}
 
 
 def screen_new(db, profile: str, cfg: dict) -> dict:

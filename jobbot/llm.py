@@ -337,9 +337,22 @@ def screen_order(profile: str, order: dict) -> tuple[dict, tuple]:
     return out, ("order_screen", SCREEN_MODEL, SCREEN_EFFORT, *_cost(SCREEN_MODEL, usage))
 
 
-def write_bid(profile: str, order: dict, estimate: str) -> tuple[str, tuple]:
-    """estimate: the figures the code worked out (price range, term, question, extra items); the model may only repeat them."""
+def write_bid(profile: str, order: dict, estimate: str) -> tuple[str, dict, tuple]:
+    """estimate: the figures the code worked out (price range, term, question, extra items); the model may only repeat them.
+    Returns (bid, form, usage). form: {"title": the order name for the bid form (it becomes the title of the review and the
+    portfolio entry), "tasks": [(name, hours)], the work of the price that goes into the form}; the code turns the hours
+    into prices, so the model never names a sum there."""
     from .freelance import prompts
     user = ORDER_GUARD + gender_note() + f"ПРОФИЛЬ ИСПОЛНИТЕЛЯ:\n{profile}\n\nЗАКАЗ:\n{_order_text(order)}\n\nОЦЕНКА:\n{estimate}"
     out, usage = _post(LETTER_MODEL, LETTER_EFFORT, prompts.get("freelance_bid", PROMPTS), user, max_tokens=7000)  # bids are up to 2000 characters
-    return medium_dashes(str(out.get("bid", "")).strip()), ("order_bid", LETTER_MODEL, LETTER_EFFORT, *_cost(LETTER_MODEL, usage))
+    tasks = []
+    for item in out.get("tasks") if isinstance(out.get("tasks"), list) else []:
+        if isinstance(item, dict) and str(item.get("name") or "").strip():
+            try:
+                hours = float(item.get("hours") or 0)
+            except (TypeError, ValueError):
+                hours = 0
+            tasks.append((medium_dashes(" ".join(str(item["name"]).split()))[:70], max(hours, 0)))
+    title = medium_dashes(" ".join(str(out.get("title") or "").split()))[:60]
+    form = {"title": title, "tasks": tasks[:6]}
+    return medium_dashes(str(out.get("bid", "")).strip()), form, ("order_bid", LETTER_MODEL, LETTER_EFFORT, *_cost(LETTER_MODEL, usage))

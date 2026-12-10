@@ -98,6 +98,8 @@ def parse_page(page: str) -> tuple[list[Order], int]:
             days=_int(row.get("max_days")),
             expires=_stamp(row.get("date_expire")),
             files=_files(row.get("files")),
+            price_cap=_int(row.get("possiblePriceLimit")),  # the form refuses a higher price: 3x the budget, or the budget itself when the customer does not allow more
+            offers=_int(row.get("kwork_count")),
         ))
     return orders, last_page
 

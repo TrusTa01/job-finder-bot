@@ -53,7 +53,7 @@ def main() -> None:
         if verdict.get("fit") in ("yes", "maybe"):
             kind = verdict.get("kind") if verdict.get("kind") in run.KINDS else "other"
             price = filters.price_range(kind, verdict.get("hours_min"), verdict.get("hours_max"), cfg)
-            bid, _ = llm.write_bid(profile, order, run._estimate(price, run._text_list(verdict.get("hidden")), str(verdict.get("question") or "")))
+            bid, _, _ = llm.write_bid(profile, order, run._estimate(price, run._text_list(verdict.get("hidden")), str(verdict.get("question") or "")))
             print("\n" + bid)
             print("\nGUARD:", guard.bid_problems(bid, f"{o.title} {o.text}") or "ok", "| ORDER TEXT ADDRESSES AI:", llm.suspicious(o.text), "| CHECK:", verdict.get("check") or "-")
 
