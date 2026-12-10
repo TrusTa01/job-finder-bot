@@ -10,7 +10,7 @@ PROFILE_PATH = DATA_DIR / "freelance_profile.txt"  # personal, gitignored: servi
 DEFAULTS = {
     "enabled": False,
     "exchanges": ["kwork"],                # exchanges to watch; each has its own switch in /freelance
-    "kwork": {"categories": [39, 41]},     # settings of one exchange live in its own block. Kwork project categories: 39 mobile apps, 41 scripts, bots and mini apps (38 is websites)
+    "kwork": {"categories": [39, 41]},     # settings of one exchange live in its own block. Kwork project categories: 39 mobile apps, 41 scripts, bots and mini apps (37 site creation, 38 site fixes and setup)
     "max_cards_per_day": 20,               # cards per rolling 24 hours; changed in the chat with /limit_orders
     "min_budget_rub": 0,                   # 0 = any budget: on Kwork it is often a placeholder. Set a number to skip orders below it
     "later_hours": 3,                      # a card snoozed with "Позже" comes back after this long

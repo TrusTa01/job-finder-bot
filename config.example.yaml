@@ -109,7 +109,7 @@ freelance:
   enabled: false
   exchanges: [kwork]                     # exchanges to watch; each can also be switched in /freelance
   kwork:                                 # settings of one exchange live in its own block (another exchange gets its own)
-    categories: [39, 41]                 # Kwork project categories: 39 mobile apps, 41 scripts, bots and mini apps (38 is websites)
+    categories: [39, 41]                 # Kwork project categories: 39 mobile apps, 41 scripts, bots and mini apps (37 site creation, 38 site fixes and setup)
   max_cards_per_day: 20                  # changed in the chat with /limit_orders
   min_budget_rub: 0                      # 0 = any budget (it is often a placeholder); a number skips orders with a stated budget below it
   rates_rub_per_hour: {mobile: 1500, web: 1000, bot: 800}   # price range = hours * (1 + markup) * rate

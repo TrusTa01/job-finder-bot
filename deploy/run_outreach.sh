@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Cron entry point of the outreach ("hidden market") pass; cron runs it once an hour (see docs/deployment.md).
-# Daytime only (06:00-21:59 Moscow), random delay, never two passes at once. The vacancy pass (run_pass.sh) is separate.
+# Daytime only (06:00-21:59 Moscow) unless data/around_the_clock exists (per copy), random delay, never two passes at once. The vacancy pass (run_pass.sh) is separate.
 set -u
 cd "$(dirname "$0")/.."
 
 HOUR=$(TZ=Europe/Moscow date +%H)
-if [ "$((10#$HOUR))" -lt 6 ] || [ "$((10#$HOUR))" -ge 22 ]; then
+if [ ! -e data/around_the_clock ] && { [ "$((10#$HOUR))" -lt 6 ] || [ "$((10#$HOUR))" -ge 22 ]; }; then
   exit 0
 fi
 

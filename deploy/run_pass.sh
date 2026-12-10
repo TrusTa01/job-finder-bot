@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Cron entry point (cron runs it every 15 minutes). Decides whether to run now, adds jitter, prevents overlap.
-# Day (06:00-21:59 Moscow): every run. Night: only the first run of each hour.
+# Day (06:00-21:59 Moscow): every run. Night: only the first run of each hour,
+# unless data/around_the_clock exists (per copy): then every run, day and night.
 set -u
 cd "$(dirname "$0")/.."
 
 HOUR=$(TZ=Europe/Moscow date +%H)
 MIN=$(TZ=Europe/Moscow date +%M)
-if [ "$HOUR" -lt 6 ] || [ "$HOUR" -ge 22 ]; then
+if [ ! -e data/around_the_clock ] && { [ "$((10#$HOUR))" -lt 6 ] || [ "$((10#$HOUR))" -ge 22 ]; }; then
   [ "$((10#$MIN))" -lt 6 ] || exit 0
 fi
 

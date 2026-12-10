@@ -21,7 +21,7 @@ One VPS (ssh hosts `ja-root`, `ja-bot` in `~/.ssh/config`, IP 161.104.35.64) run
 | "Resume for application" in card (`resumes`) | yes | no | no |
 | Started | Oct 2026 | Oct 2026 | 25 Nov 2026 |
 
-Common: Vladivostok time (UTC+10), cron `*/15 * * * *` → `deploy/run_pass.sh`, `7 * * * *` → `deploy/run_outreach.sh`.
+Common: Vladivostok time (UTC+10), cron `*/15 * * * *` → `deploy/run_pass.sh`, `7 * * * *` → `deploy/run_outreach.sh`. Night (22:00-05:59 MSK): vacancy pass once an hour, outreach off, unless the copy has `data/around_the_clock` (all three have it since 2026-12-10, so they run day and night). Freelance runs around the clock.
 
 ## Layout
 
@@ -56,7 +56,9 @@ Server dirs are NOT git repos: code is copied by hand, so every change must be a
 ## Rules
 
 - Logs: read-only (`tail data/run.log`, `journalctl -u jobbot-listener2`). Use ssh-mcp `<name>-ro` profiles (no confirmations); if ssh-mcp is unavailable, reading via the ssh host is OK, writing only on explicit request.
-- Any server write (profile, config, code, cron, service): back up the file first, only on explicit request, preferably via infrastructure code, not by hand.
+- **All three copies at once.** Any change to how the bot works (code, scripts, cron, schedules, switches, limits, config settings) goes to `bot`, `bot2` and `bot3` together, never to one copy only. Don't ask "only for you or for everyone?". Exceptions: a person's own data (`profile.txt`, the content of their prompts, search queries) and features only one copy has (freelance, copy 1).
+- **Deploy right away.** Once the change is done (and tests pass, if there are any), deploy it to the server without asking "выкатить?": back up each file first (`*.bak-YYYYMMDD`), then copy and check it works there. Report afterwards what was deployed and where.
+- Owner's rule since 2026-12-10, after a change was made for one copy only and he had to ask again.
 - Don't touch network/proxy the user's session depends on.
 - No em dash or en dash (— –) in code or texts, only hyphen and commas (bot letter requirement).
 - Exception: offers to clients in `jobbot/freelance/` use the en dash, never the em dash (owner's decision, from his portfolio-kit rule). In source, write it as an escape (`chr(0x2013)` or `\u2013`), not the literal character.

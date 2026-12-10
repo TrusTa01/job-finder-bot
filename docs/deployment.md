@@ -120,7 +120,7 @@ crontab -e
 */15 * * * * /home/bot/job-autofinder/deploy/run_pass.sh
 ```
 
-`deploy/run_pass.sh` runs every pass during the day (06:00-21:59 Moscow time) and only the first pass of each hour at night, adds a random delay of up to two minutes, and takes a lock so passes never overlap. Change the hours inside the script if your day differs. Output goes to `data/run.log`.
+`deploy/run_pass.sh` runs every pass during the day (06:00-21:59 Moscow time) and only the first pass of each hour at night, adds a random delay of up to two minutes, and takes a lock so passes never overlap. Change the hours inside the script if your day differs. To run every pass day and night in one copy, create an empty file `data/around_the_clock` there (`touch data/around_the_clock`); it also lifts the night pause of `run_outreach.sh`, which otherwise runs only 06:00-21:59. Output goes to `data/run.log`.
 
 ### Direct outreach ("hidden market"), optional
 
@@ -153,7 +153,7 @@ A third section for work on exchanges instead of a job: the bot reads new orders
 
 Customers' files (optional). Kwork lets a file be downloaded only when logged in, so the bot needs the session of a **separate bot account** (not your main one): log in to Kwork in a browser **through the proxy the server will use** (`PROXY_URL=socks5://user:pass@host:port` in `.env`), because the session is tied to the address and browser; put the request's `Cookie` header into `.env` as `KWORK_COOKIE=...` and its `User-Agent` header as `KWORK_USER_AGENT=...` (renew it when the bot reports that the login stopped working). Files are downloaded only for orders that passed the filter, at most 3 per order, up to 5 MB, only docx, pdf, txt, md, csv, from kwork.ru. Each is scanned with ClamAV first; a file that is infected or could not be scanned is never read. Then its text goes to the model as customer data. Setup on the server: `apt install clamav` (no daemon), `pip install pypdf` in the venv for pdf. If the server's IP is blocked by the ClamAV CDN (freshclam answers 403), disable `clamav-freshclam` and update through a SOCKS5 proxy: put `PROXY_URL=socks5://user:pass@host:port` into `.env`, `apt install proxychains4`, write `/etc/clamav/proxychains.conf` (root:clamav, mode 640) and run `freshclam` as the clamav user under `proxychains4 -q -f /etc/clamav/proxychains.conf` from a cron line (`/etc/cron.d/clamav-update`, every 4 hours; the CDN allows one request an hour). A leftover `freshclam.dat` from a blocked attempt keeps freshclam from trying again: move it aside. Without a proxy, `bash tools/push_clamav_db.sh` run on another computer every few days does the same. One scan takes about 17 seconds and 1 GB of memory.
 
-The pass runs from 06:00 to 16:59 Moscow time. It writes only to `data/freelance.log`. To add an exchange, write one adapter in `jobbot/freelance/adapters/` that returns `Order` objects and list it in `adapters()`; the filter, screening, cards and switches are shared. Unit tests (parser, filter, price formula): `python -m unittest discover -s tests -t .`.
+The pass runs around the clock: on an exchange the first bids win. It writes only to `data/freelance.log`. To add an exchange, write one adapter in `jobbot/freelance/adapters/` that returns `Order` objects and list it in `adapters()`; the filter, screening, cards and switches are shared. Unit tests (parser, filter, price formula): `python -m unittest discover -s tests -t .`.
 
 ## 8. The ✕ button (optional, recommended)
 
