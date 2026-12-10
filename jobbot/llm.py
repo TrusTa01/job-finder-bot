@@ -187,15 +187,20 @@ def _letter_links() -> list[str]:
     return _lines("letter_links")
 
 
+def _vacancy_links() -> list[str]:
+    """The links under a cover letter to a vacancy: without the resume, which the application already carries."""
+    return [x for x in _letter_links() if not _is_resume(x)]
+
+
 def link_labels() -> list[str]:
     """Names of the links under the letter ("Портфолио", "GitHub"): the model is told only these, so it can say where to look but never writes a URL."""
-    return [x.split(":", 1)[0].strip() for x in _letter_links() if ":" in x and not x.lower().startswith("http")]
+    return [x.split(":", 1)[0].strip() for x in _vacancy_links() if ":" in x and not x.lower().startswith("http")]
 
 
 def with_links(letter: str) -> str:
-    """config.yaml `letter_links` (portfolio) and `letter_contacts` (Telegram, WhatsApp), lines like "Портфолио: https://...", go under the
-    cover letter. Added by code, never written by the model."""
-    lines = _letter_links() + _lines("letter_contacts")
+    """config.yaml `letter_links` (portfolio; the resume line is left to outreach pitches) and `letter_contacts` (Telegram,
+    WhatsApp), lines like "Портфолио: https://...", go under the cover letter. Added by code, never written by the model."""
+    lines = _vacancy_links() + _lines("letter_contacts")
     return letter.rstrip() + "\n\n" + "\n".join(lines) if letter.strip() and lines else letter
 
 

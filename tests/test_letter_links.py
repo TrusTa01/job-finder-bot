@@ -36,6 +36,12 @@ class LetterLinksTests(unittest.TestCase):
         with mock.patch.dict(llm.CFG, {"letter_links": ["Резюме: https://cv.example"]}):  # the resume alone is not taken for the portfolio
             self.assertEqual(llm.portfolio_line(), "Если интересно, вот моё резюме: https://cv.example")
 
+    def test_vacancy_letter_has_no_resume_link(self):
+        from jobbot import llm
+        with mock.patch.dict(llm.CFG, {"letter_links": ["Портфолио: https://p.example", "Резюме: https://cv.example"], "letter_contacts": []}):
+            self.assertEqual(llm.with_links("Текст."), "Текст.\n\nПортфолио: https://p.example")  # the application already carries the resume
+            self.assertEqual(llm.link_labels(), ["Портфолио"])
+
     def test_email_signature_does_not_repeat_the_resume(self):
         from jobbot import llm
         from jobbot.outreach import conf
