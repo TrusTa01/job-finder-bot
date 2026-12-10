@@ -444,7 +444,7 @@ def _rebuild_running() -> bool:
 def _start_rebuild(message: dict, args: list[str]) -> None:
     """/rebuild: write the drafts again for vacancies without ✅ or ✕ (tools/rebuild_drafts.py), in a separate process.
 
-    /rebuild rebuilds every open vacancy and the hidden-market targets; /rebuild 7 only the 7 newest vacancies (no targets).
+    /rebuild rebuilds everything open: vacancies, hidden-market targets, freelance orders; /rebuild 7 the 7 newest of all of them together.
     The listener only starts it and answers; the rebuild reports its result to the chat itself. A /rebuild while another
     rebuild runs is never refused: the old run is asked to stop after the card it is writing, and the new one waits for it
     and starts at once (two runs never work together). Only a repeat within 20 seconds is ignored, as a double tap.
@@ -452,7 +452,7 @@ def _start_rebuild(message: dict, args: list[str]) -> None:
     count = None
     if args:
         if not (args[0].isdigit() and 0 < int(args[0]) <= 500):
-            return _reply(message, "Напишите /rebuild, чтобы пересобрать все открытые вакансии, или /rebuild 7, чтобы только 7 последних вакансий.")
+            return _reply(message, "Напишите /rebuild, чтобы пересобрать всё открытое, или /rebuild 7, чтобы только 7 последних (вакансии, скрытый рынок и заказы вместе).")
         count = int(args[0])
     db = store.connect()
     last = int(store.get_meta(db, "rebuild_started", "0"))
@@ -466,10 +466,14 @@ def _start_rebuild(message: dict, args: list[str]) -> None:
     replace.write_text(str(started))
     open_now = db.execute("SELECT COUNT(*) FROM vacancies WHERE letter IS NOT NULL AND letter <> '' AND applied_at IS NULL AND status IN ('ready', 'notified')").fetchone()[0]
     store.set_meta(db, "rebuild_started", str(started))
+    targets_now = db.execute("SELECT COUNT(*) FROM targets WHERE status IN ('drafted', 'notified') AND (pitch <> '' OR mail_pitch <> '')").fetchone()[0]
+    orders_now = db.execute("SELECT COUNT(*) FROM orders WHERE status IN ('notified', 'later') AND (expires IS NULL OR expires = 0 OR expires >= ?)", (int(time.time()),)).fetchone()[0] if freelance_conf.enabled(db) else 0
+    parts = [f"вакансий {open_now}", f"скрытый рынок {targets_now}"] + ([f"заказов {orders_now}"] if freelance_conf.enabled(db) else [])
+    total = open_now + targets_now + orders_now
     if count:
-        text = f"Пересборка запущена: {min(count, open_now)} последних открытых вакансий (из {open_now}). Скрытый рынок не трогаю."
+        text = f"Пересборка запущена: {min(count, total)} последних из {total} открытых (" + ", ".join(parts) + ")."
     else:
-        text = f"Пересборка запущена для всех открытых вакансий ({open_now}) и целей скрытого рынка. Это долго: десятки минут. Только последние: /rebuild 7."
+        text = "Пересборка запущена для всего открытого (" + ", ".join(parts) + "). Это долго: десятки минут. Только последние: /rebuild 7."
     if running:
         text = "Прошлую пересборку останавливаю после карточки, которую она пишет сейчас. " + text
     # the cancel button; the rebuild removes it when it ends (the message id goes to the process as --msg)
@@ -689,7 +693,7 @@ MENU = [
     ("stats_all", "Статистика за всё время"),
     ("interview", "Записать собеседование"),
     ("offer", "Записать оффер"),
-    ("rebuild", "Написать письма заново для открытых вакансий"),
+    ("rebuild", "Заново написать тексты для всего открытого"),
     ("redraw", "Перерисовать карточки в новом оформлении"),
     ("restore", "Вернуть последние убранные карточки: /restore 3"),
     ("channels", "Каналы, которые проверяет бот (убрать кнопкой)"),

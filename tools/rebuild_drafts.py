@@ -4,12 +4,14 @@ For each stored vacancy with a letter and without the ✅ mark it asks the LLM a
 the card once more, marked as updated. Cards already marked ✅ are never touched.
 A vacancy that the current config would reject (for example a DevOps title) is not rebuilt: its card is removed and
 the vacancy is marked ✕, so /restore brings it back. Hidden-market targets you have not written to are rebuilt too.
+Open freelance orders (card shown or snoozed, bids not closed) are screened and bid again when the section is on;
+an order the new screening rejects loses its card. --last N takes the N newest of all sections together.
 Usage (on the server, from the project folder):
     python -m tools.rebuild_drafts --dry-run      # how many drafts would be rebuilt, nothing sent
     python -m tools.rebuild_drafts                # rebuild and send
-    python -m tools.rebuild_drafts --ids hh-id1 tg:channel/12   # only these vacancy ids (targets are skipped)
-    python -m tools.rebuild_drafts --last 7       # only the 7 newest open vacancies (hidden-market targets are left alone)
-    python -m tools.rebuild_drafts --days 3       # only vacancies first seen in the last 3 days
+    python -m tools.rebuild_drafts --ids hh-id1 tg:channel/12   # only these vacancy ids (targets and orders are skipped)
+    python -m tools.rebuild_drafts --last 7       # the 7 newest of everything open: vacancies, hidden market and orders together
+    python -m tools.rebuild_drafts --days 3       # only what was first seen in the last 3 days, in all sections
 Every vacancy without a ✅ or ✕ counts as still open, including ones you simply ignored; the new card asks about it again.
 --days keeps old unanswered ones from coming back.
 An old card is removed only after its new text is written. Telegram cannot delete cards older than 48 hours or cards
@@ -61,11 +63,28 @@ def _rejected_now(row) -> bool:
     return row["stack"] == "devops" or _has(title, CFG["stop_roles_keywords"])
 
 
-def _rebuild_targets(db, profile: str, dry_run: bool) -> tuple[int, int, int]:
+def _pick(sections: dict, last: int | None, days: int | None) -> dict:
+    """One choice over all sections together (vacancies, hidden market, orders): only what was first seen in the last
+    `days` days, then the `last` newest of everything, whatever section they are in. Each section stays oldest first."""
+    cut = time.time() - days * 86400 if days else 0
+    seen = lambda r: r["first_seen"] or 0
+    sections = {k: sorted((r for r in rows if seen(r) >= cut), key=seen) for k, rows in sections.items()}
+    if not last:
+        return sections
+    newest = sorted(((seen(r), k, i) for k, rows in sections.items() for i, r in enumerate(rows)), reverse=True)[:last]
+    keep = {(k, i) for _, k, i in newest}
+    return {k: [r for i, r in enumerate(rows) if (k, i) in keep] for k, rows in sections.items()}
+
+
+def _target_rows(db) -> list:
+    """Hidden-market targets the user has not written to and that have a text."""
+    return db.execute("SELECT * FROM targets WHERE status IN ('drafted', 'notified') AND (pitch <> '' OR mail_pitch <> '') ORDER BY id").fetchall()
+
+
+def _rebuild_targets(db, profile: str, rows, dry_run: bool) -> tuple[int, int, int]:
     """Hidden-market targets the user has not written to: draft the chat message and the e-mail letter again.
     A target whose card was already sent gets a new card (the old one is removed); a target still waiting for its
     card only gets the new text and goes out in the usual daily flow."""
-    rows = db.execute("SELECT * FROM targets WHERE status IN ('drafted', 'notified') AND (pitch <> '' OR mail_pitch <> '') ORDER BY id").fetchall()
     print(f"targets to rebuild: {len(rows)}")
     if dry_run:
         return 0, 0, 0
@@ -104,6 +123,67 @@ def _rebuild_targets(db, profile: str, dry_run: bool) -> tuple[int, int, int]:
         if message_id is not None:
             targets.mark_returned(db, row["id"], message_id)
     return done, failed, quiet
+
+
+def _open_orders(db):
+    """Freelance orders whose card is out and still waits for an answer: shown (notified) or snoozed (later), bids not
+    closed. Sent, dead, skipped, expired and filtered ones are never touched. None when the freelance section is off
+    or has no profile (copies 2 and 3)."""
+    from jobbot.freelance import conf as fconf, filters as ffilters
+    if not fconf.enabled(db) or not fconf.load_profile():
+        return None
+    rows = db.execute("SELECT * FROM orders WHERE status IN ('notified', 'later') ORDER BY created DESC").fetchall()
+    return [r for r in rows if not ffilters.closed(r["expires"])]
+
+
+def _rebuild_orders(db, rows) -> tuple[int, int, int]:
+    """Screen each open order again and write its bid by the current rules. A shown card is replaced by a new one that keeps
+    the old show time, so it does not take a slot of the daily card limit; a snoozed order only gets the new text and comes
+    back at its time. An order the new screening rejects loses its card and becomes skipped. Each order is read again just
+    before and after the model call: the user's buttons and the freelance cron may have moved it while the rebuild ran.
+    Returns (rebuilt, failed, removed)."""
+    from jobbot.freelance import conf as fconf, filters as ffilters, orders, run as frun
+    profile, cfg = fconf.load_profile(), fconf.cfg()
+    still_open = lambda r: r is not None and r["status"] in ("notified", "later") and not ffilters.closed(r["expires"])
+    done = failed = removed = 0
+    for old in rows:
+        if _cancelled():
+            break
+        if store.spend_last_day(db) >= limits.budget_usd(db):
+            print("stopped: daily LLM budget reached")
+            _BUDGET["hit"] = True
+            break
+        row = orders.get(db, old["id"])
+        if not still_open(row):
+            continue  # sent, dismissed or closed since the list was made
+        try:
+            fields = frun.draft_order(db, row, profile, cfg)
+        except RuntimeError:
+            failed += 1
+            continue
+        status = fields.pop("status")
+        if status == "skipped" and fields.get("fit") != "no":
+            failed += 1  # the model wrote no bid: the old card and text stay
+            continue
+        row = orders.get(db, row["id"])
+        if not still_open(row):
+            continue  # the user answered it while the model was writing
+        if status == "skipped":
+            orders.update(db, row["id"], status="skipped", **fields)
+            if row["status"] == "notified":
+                _retire_old_card(row, "Заказ убран: по новым правилам он не подходит.")
+            removed += 1
+            continue
+        orders.update(db, row["id"], **fields)
+        done += 1
+        if row["status"] == "later":
+            continue
+        _retire_old_card(row, "Отклик обновлён, новая карточка ниже.")
+        message_id = notify.send_card("🔄 <i>Обновлено: отклик написан заново по новым правилам</i>\n\n" + notify.format_order(orders.get(db, row["id"])),
+                                      markup=notify.order_markup(row["id"], row["url"]), parse_mode="HTML")
+        if message_id is not None:
+            orders.update(db, row["id"], message_id=message_id)  # notified_at stays: a rebuilt card is not a new one for the limit
+    return done, failed, removed
 
 
 CANCEL = settings.DATA_DIR / "rebuild.cancel"    # the "Отменить" button writes its message id here; that run stops between two cards
@@ -167,8 +247,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="only count the drafts, call nothing")
     parser.add_argument("--ids", nargs="*", help="rebuild only these vacancy ids")
-    parser.add_argument("--last", type=int, help="rebuild only the N newest open vacancies (hidden-market targets are left alone)")
-    parser.add_argument("--days", type=int, help="rebuild only vacancies first seen in the last N days (older ones you never answered stay as they are)")
+    parser.add_argument("--last", type=int, help="rebuild only the N newest of everything open (vacancies, hidden market and orders together)")
+    parser.add_argument("--days", type=int, help="rebuild only what was first seen in the last N days, in all sections (older ones you never answered stay as they are)")
     parser.add_argument("--msg", default="", help="id of the chat message with this run's cancel button (set by the listener)")
     parser.add_argument("--started", type=int, default=0, help="start time the listener wrote to rebuild.replace (a newer one stops this run)")
     parser.add_argument("--wait", action="store_true", help="if another rebuild is running, wait for it to stop instead of quitting")
@@ -193,19 +273,23 @@ def main() -> None:
     ).fetchall()
     if args.ids:
         rows = [r for r in rows if r["id"] in set(args.ids)]
-    if args.days:
-        rows = [r for r in rows if r["first_seen"] >= time.time() - args.days * 86400]
-    if args.last:
-        rows = rows[-args.last:]  # the list is oldest first
-    whole = not args.ids  # the summary goes to the chat
-    targets_too = whole and not args.last  # hidden-market targets are rebuilt only in a full rebuild
+    whole = not args.ids  # the summary goes to the chat; --ids names vacancies only, so the other sections are left alone
+    targets_too = whole
+    open_orders = _open_orders(db) if whole else None  # None: the section is off here
+    chosen = _pick({"vacancies": rows, "targets": _target_rows(db) if whole else [], "orders": open_orders or []}, args.last, args.days)
+    rows, target_rows = chosen["vacancies"], chosen["targets"]
+    if open_orders is not None:
+        open_orders = chosen["orders"]
     rejected = [r for r in rows if _rejected_now(r)]
     rows = [r for r in rows if not _rejected_now(r)]
     print(f"drafts to rebuild: {len(rows)}, to remove (rejected by the current config): {len(rejected)}")
     t_done = t_failed = t_quiet = 0
+    o_done = o_failed = o_removed = 0
+    if open_orders is not None:
+        print(f"orders to rebuild: {len(open_orders)}")
     if args.dry_run:
         if targets_too:
-            _rebuild_targets(db, profile, True)
+            _rebuild_targets(db, profile, target_rows, True)
         return
     for row in rejected:
         store.mark_dismissed(db, row["id"])
@@ -238,24 +322,26 @@ def main() -> None:
             store.mark_notified(db, row["id"], message_id)
         done += 1
     if targets_too and not _cancelled():  # after the vacancies: the daily limit must not leave the vacancies old
-        t_done, t_failed, t_quiet = _rebuild_targets(db, profile, False)
-    if not rows and not t_done:
+        t_done, t_failed, t_quiet = _rebuild_targets(db, profile, target_rows, False)
+    if open_orders and not _cancelled() and not _BUDGET["hit"]:
+        o_done, o_failed, o_removed = _rebuild_orders(db, open_orders)
+    orders_part = f"; заказы обновлено {o_done}, не удалось {o_failed}, убрано как неподходящие {o_removed}" if open_orders else ""
+    if not rows and not t_done and not o_done and not o_removed:
         if whole:
-            notify.send(f"Пересобирать нечего. Убрано вакансий, не подходящих под критерии: {len(rejected)}.")
+            notify.send(f"Пересобирать нечего. Убрано вакансий, не подходящих под критерии: {len(rejected)}"
+                        + (", открытых заказов нет" if open_orders is not None and not open_orders else "") + ".")
         return
     print(f"rebuilt: {done}, failed: {failed}")
     head = "Пересборка остановлена: достигнут суточный лимит расходов на ИИ (поднять: /limit_budget). Сделано:" if _BUDGET["hit"] else "Пересборка готова:"
     if _replaced():
         notify.send(f"Прошлая пересборка остановлена, вместо неё идёт новая. Прошлая успела обновить вакансий {done}"
-                    + (f", скрытый рынок {t_done}" if targets_too else "") + ".")
+                    + (f", скрытый рынок {t_done}" if targets_too else "") + (f", заказы {o_done}" if open_orders else "") + ".")
     elif _cancelled():
-        notify.send(f"Пересборка отменена: вакансий обновлено {done}" + (f", скрытый рынок обновлено {t_done}" if targets_too else "") + ". Остальные остались как были.")
-    elif whole and args.last:
-        notify.send(f"{head} вакансий обновлено {done}, не удалось {failed}. Карточки старше 48 часов Telegram не даёт удалить: вместо них стоит короткая отметка.")
+        notify.send(f"Пересборка отменена: вакансий обновлено {done}" + (f", скрытый рынок обновлено {t_done}" if targets_too else "") + (f", заказы обновлено {o_done}" if open_orders else "") + ". Остальные остались как были.")
     elif whole:
         notify.send(
             f"{head} вакансий обновлено {done}, не удалось {failed}; скрытый рынок обновлено {t_done}, не удалось {t_failed}"
-            + (f" (из них {t_quiet} ещё не отправлялись: у них новый текст, карточка придёт в обычном порядке)" if t_quiet else "") + "; "
+            + (f" (из них {t_quiet} ещё не отправлялись: у них новый текст, карточка придёт в обычном порядке)" if t_quiet else "") + orders_part + "; "
             f"убрано по текущим критериям {len(rejected)} (вернуть: /restore). "
             "Карточки старше 48 часов Telegram не даёт удалить: вместо них стоит короткая отметка."
         )
