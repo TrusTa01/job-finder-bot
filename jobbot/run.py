@@ -8,7 +8,7 @@ import argparse
 import sys
 from datetime import datetime, timezone
 
-from . import alerts, getmatch, habr, hh, limits, llm, notify, stats, store, tgchannels, trudvsem
+from . import alerts, getmatch, habr, hh, limits, llm, notify, snoozed, stats, store, tgchannels, trudvsem
 from .filters import CFG, NEEDS_DESCRIPTION, evaluate, in_office_city, priority_after_screen, source_on, sources_problem
 from .settings import PROFILE_PATH
 
@@ -42,6 +42,11 @@ def main() -> None:
         print("paused: send /start in the chat to resume the search")
         return
     resent = 0
+    if not args.no_notify:
+        try:
+            snoozed.check(db)  # snoozed cards of a switched-off hidden market or freelance section: they have no pass of their own
+        except Exception as e:  # noqa: BLE001 - a failed question must not stop the vacancy pass
+            print(f"snoozed check failed: {type(e).__name__}")
     if not args.no_notify:
         # Retry reports that failed earlier (for example while the proxy was down), oldest first
         for row in store.due_later(db):  # Позже ⏳: the snoozed card comes back

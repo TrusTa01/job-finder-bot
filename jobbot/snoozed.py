@@ -47,9 +47,34 @@ def _question(found: dict) -> str:
 
 def check(db) -> None:
     """Ask once about the snoozed cards that are due. The same question is not sent twice; when the set changes, the old
-    question is replaced by a new one. Nothing is asked while the bot is paused (/stop)."""
+    question is replaced by a new one. Nothing is asked while the bot is paused (/stop). Two cron lines call it (the
+    vacancy pass and the freelance pass) and can meet at :00; the second one waits for nothing and skips."""
     if store.get_meta(db, "paused", "0") == "1":
         return
+    lock = _lock()
+    if lock is None:
+        return
+    with lock:
+        _check(db)
+
+
+def _lock():
+    """An exclusive lock on data/snoozed.lock, or None when another pass holds it. Windows has no fcntl: no lock there."""
+    from .settings import DATA_DIR
+    handle = open(DATA_DIR / "snoozed.lock", "w")
+    try:
+        import fcntl
+    except ImportError:
+        return handle
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    return handle
+
+
+def _check(db) -> None:
     found = due(db)
     asked = _asked(db)
     if found == {key: asked.get(key, []) for key in found}:
