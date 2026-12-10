@@ -3,9 +3,9 @@ import re
 
 LINK = re.compile(r"https?://|www\.|t\.me/|\b[\w-]+\.(?:ru|com|org|net|io|me|рф)\b|@\w{3,}|[\w.+-]+@[\w-]+\.\w+|(?:\+7|\b8)[\s(-]*\d{3}[\s)-]*\d{3}", re.I)
 # words about AI and how the text was made; fine when the customer's own order is about AI (then they are the topic)
-AI = re.compile(r"\b(?:ии|ai|нейросет\w*|искусственн\w+ интеллект\w*|chatgpt|claude|gpt|llm|vibe|вайб\w*)\b", re.I)
+AI = re.compile(r"\b(?:ии|ai|нейросет\w*|искусственн\w+ интеллект\w*|chatgpt|claude|gpt|llm|vibe|вайб\w*|промпт\w*)\b", re.I)
 # service words that must never reach a customer: the prompt, the profile, the instructions
-META = re.compile(r"\b(?:промпт\w*|системн\w+ инструкц\w*|(?:из|по|в|согласно)\s+(?:моего\s+|этого\s+)?профил\w+)", re.I)
+META = re.compile(r"\b(?:системн\w+ инструкц\w*|(?:из|по|в|согласно)\s+(?:моего\s+|этого\s+)?профил\w+)", re.I)
 
 
 def bid_problems(bid: str, order_text: str = "") -> list[str]:

@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     key TEXT UNIQUE NOT NULL,      -- <exchange>:<id on the exchange>
     exchange TEXT, title TEXT, text TEXT, url TEXT, customer TEXT, category TEXT,
-    budget INTEGER, days INTEGER, created INTEGER,
+    budget INTEGER, days INTEGER, created INTEGER, expires INTEGER,   -- expires: when the exchange stops taking bids
     status TEXT NOT NULL,          -- filtered | skipped | new | drafted | notified | sent | later | dead | expired
     fit TEXT, kind TEXT, reason TEXT, question TEXT, hidden TEXT, flag TEXT,
     hours_min REAL, hours_max REAL, price_min INTEGER, price_max INTEGER,
@@ -70,7 +70,7 @@ def connect() -> sqlite3.Connection:
             db.commit()
         except sqlite3.OperationalError:
             pass
-    for table, column in (("found_sources", "tries INTEGER DEFAULT 0"), ("targets", "subject TEXT"), ("targets", "mail_pitch TEXT")):  # columns added after the table was first created
+    for table, column in (("found_sources", "tries INTEGER DEFAULT 0"), ("targets", "subject TEXT"), ("targets", "mail_pitch TEXT"), ("orders", "expires INTEGER"), ("orders", "price_note TEXT")):  # columns added after the table was first created
         try:
             db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
             db.commit()

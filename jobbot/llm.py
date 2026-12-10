@@ -341,5 +341,5 @@ def write_bid(profile: str, order: dict, estimate: str) -> tuple[str, tuple]:
     """estimate: the figures the code worked out (price range, term, question, extra items); the model may only repeat them."""
     from .freelance import prompts
     user = ORDER_GUARD + gender_note() + f"ПРОФИЛЬ ИСПОЛНИТЕЛЯ:\n{profile}\n\nЗАКАЗ:\n{_order_text(order)}\n\nОЦЕНКА:\n{estimate}"
-    out, usage = _post(LETTER_MODEL, LETTER_EFFORT, prompts.get("freelance_bid", PROMPTS), user)
+    out, usage = _post(LETTER_MODEL, LETTER_EFFORT, prompts.get("freelance_bid", PROMPTS), user, max_tokens=7000)  # bids are up to 2000 characters
     return medium_dashes(str(out.get("bid", "")).strip()), ("order_bid", LETTER_MODEL, LETTER_EFFORT, *_cost(LETTER_MODEL, usage))

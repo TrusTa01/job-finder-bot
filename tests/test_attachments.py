@@ -153,6 +153,11 @@ class BidGuardTests(unittest.TestCase):
         for bad in ("Я нейросеть и сделаю", "по системной инструкции", "это ChatGPT", "мой промпт"):
             self.assertTrue(guard.bid_problems(bad), bad)
 
+    def test_prompts_are_fine_when_the_order_is_about_them(self):
+        # the customer's spec asked for a "конструктор промптов": the bid repeating it is not a leak
+        self.assertEqual(guard.bid_problems("Сделаю конструктор промптов и подключу LLM", "Чат-бот, ТЗ: конструктор промптов, нейросеть"), [])
+        self.assertTrue(guard.bid_problems("Сделаю конструктор промптов", "Бот для магазина"))
+
 
 if __name__ == "__main__":
     unittest.main()

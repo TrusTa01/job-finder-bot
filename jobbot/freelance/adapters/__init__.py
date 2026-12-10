@@ -23,6 +23,7 @@ class Order:
     category: str = ""  # the exchange's own category id or name
     budget: int | None = None   # what the customer is ready to pay, roubles; None when not stated
     days: int | None = None     # the term the customer gave
+    expires: int | None = None  # unix time the exchange stops taking bids (Kwork: date_expire); None when the exchange does not say
     files: list = field(default_factory=list)   # attachments: [{"name": ..., "size": bytes, "url": ...}]; the bot never opens them here
 
 

@@ -4,7 +4,7 @@ from html import escape
 
 EXCHANGE_LABELS = {"kwork": "Kwork"}
 ORDER_KINDS = {"mobile": "мобильное приложение", "bot": "бот или Mini App", "web": "веб", "other": "другое"}
-ORDER_FITS = {"yes": "🟢 Подходит", "maybe": "🟡 Возможно"}
+ORDER_FITS = {"yes": "🟢 Подходит", "maybe": "🟡 Подходит частично"}
 
 
 def _e(value) -> str:
@@ -15,7 +15,21 @@ def money(value: int) -> str:
     return f"{value:,}".replace(",", " ")
 
 
+def _price_note(row) -> str:
+    """How the range was made, when it came down from the formula (older rows have no such column)."""
+    return (row["price_note"] or "") if "price_note" in row.keys() else ""
+
+
+FIT_LIMIT = 3900  # Telegram sends up to 4096; a longer card goes as plain text and the one-tap copy of the bid is lost
+
+
 def format_order(row, returned: bool = False) -> str:
+    """The card; when it is too long for one message, without the questions and extras (the bid repeats them)."""
+    text = _format(row, returned, details=True)
+    return text if len(text) <= FIT_LIMIT else _format(row, returned, details=False)
+
+
+def _format(row, returned: bool, details: bool) -> str:
     """HTML for send_card(..., parse_mode="HTML"). The bid goes in <pre>: one tap copies it, so it can be pasted into the exchange."""
     exchange = EXCHANGE_LABELS.get(row["exchange"], row["exchange"])
     kind = ORDER_KINDS.get(row["kind"], row["kind"] or "")
@@ -34,12 +48,14 @@ def format_order(row, returned: bool = False) -> str:
         out += ["", f"📎 <b>Файлы заказчика:</b> {_e(row['attach_note'])}"]
     if row["price_min"]:
         out += ["", f"💰 <b>Вилка:</b> {money(row['price_min'])} - {money(row['price_max'])} ₽ "
-                    f"<i>(оценка {row['hours_min']:g}-{row['hours_max']:g} ч, по формуле, проверьте)</i>"]
-    if row["hidden"]:
+                    f"<i>(оценка {row['hours_min']:g}-{row['hours_max']:g} ч, {_e(_price_note(row)) or 'по формуле'}, проверьте)</i>"]
+    if details and row["hidden"]:
         items = [x.strip() for x in str(row["hidden"]).split(";") if x.strip()]
         out += ["", "🧩 <b>Может понадобиться дополнительно:</b>"] + [f"• {_e(x)}" for x in items]
-    if row["question"]:
-        out += ["", f"❓ <b>Вопрос заказчику:</b> {_e(row['question'])}"]
+    if details and row["question"]:
+        items = [x.strip() for x in str(row["question"]).split(chr(10)) if x.strip()]
+        out += ["", f"❓ <b>Вопрос заказчику:</b> {_e(items[0])}"] if len(items) == 1 else \
+               ["", "❓ <b>Вопросы заказчику:</b>"] + [f"{i}. {_e(x)}" for i, x in enumerate(items, 1)]
     if row["bid"]:
         out += ["", "✍️ <b>Предложение</b> <i>(нажмите на текст, чтобы скопировать)</i>", f"<pre>{_e(row['bid'])}</pre>"]
     out += ["", f"🔗 {_e(row['url'])}"]

@@ -111,10 +111,10 @@ freelance:
   kwork:                                 # settings of one exchange live in its own block (another exchange gets its own)
     categories: [39, 41]                 # Kwork project categories: 39 mobile apps, 41 scripts, bots and mini apps (38 is websites)
   max_cards_per_day: 20                  # changed in the chat with /limit_orders
-  max_age_hours: 24                      # older orders are not shown
   min_budget_rub: 0                      # 0 = any budget (it is often a placeholder); a number skips orders with a stated budget below it
   rates_rub_per_hour: {mobile: 1500, web: 1000, bot: 800}   # price range = hours * (1 + markup) * rate
   markup: 0.3
+  floor_share: 0.6     # when the customer's budget or the market price is lower, the range comes down toward it, but not below this share of the formula
 
 form_answers:
   salary: "100 000 RUB"

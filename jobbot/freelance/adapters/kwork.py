@@ -16,6 +16,7 @@ from . import AdapterError, Order
 NAME, LABEL = "kwork", "Kwork"
 URL = "https://kwork.ru/projects"
 ORDER_URL = "https://kwork.ru/projects/{id}/view"
+MAX_ORDERS = 12 * 5  # what fetch() can see of one category: 12 orders a page, MAX_PAGES pages
 MAX_PAGES = 5  # a category has 12 orders per page; more than this means the category is far too broad for the filter anyway
 MSK = timezone(timedelta(hours=3))  # Kwork shows Moscow time
 STATE = re.compile(r"window\.stateData\s*=\s*")
@@ -41,6 +42,13 @@ def _created(raw) -> int:
         return int(datetime.strptime(str(raw), "%Y-%m-%d %H:%M:%S").replace(tzinfo=MSK).timestamp())
     except ValueError:
         return int(time.time())  # an unreadable date counts as "just now": the order is shown, not hidden
+
+
+def _stamp(raw) -> int | None:
+    try:
+        return int(datetime.strptime(str(raw), "%Y-%m-%d %H:%M:%S").replace(tzinfo=MSK).timestamp())
+    except ValueError:
+        return None
 
 
 def parse(page: str) -> list[Order]:
@@ -82,11 +90,13 @@ def parse_page(page: str) -> tuple[list[Order], int]:
             title=_text(row.get("name")),
             text=_text(row.get("description")),
             url=ORDER_URL.format(id=row["id"]),
-            created=_created(row.get("date_create")),
+            # date_active = when the customer last put it on the exchange; date_create can be months older (reposted orders)
+            created=_created(row.get("date_active") or row.get("date_create")),
             customer=str(user.get("username") or ""),
             category=str(row.get("category_id") or ""),
             budget=_int(row.get("priceLimit")),
             days=_int(row.get("max_days")),
+            expires=_stamp(row.get("date_expire")),
             files=_files(row.get("files")),
         ))
     return orders, last_page

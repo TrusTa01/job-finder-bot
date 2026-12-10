@@ -39,3 +39,16 @@ class CardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LongCardTests(unittest.TestCase):
+    def test_several_questions_are_numbered(self):
+        text = card.format_order(row(question="Какая соцсеть?\nНужна ли оплата?"))
+        self.assertIn("❓ <b>Вопросы заказчику:</b>\n1. Какая соцсеть?\n2. Нужна ли оплата?", text)
+
+    def test_too_long_card_drops_extras_but_keeps_the_bid(self):
+        bid = "Здравствуйте! " + "Подробный отклик. " * 200
+        text = card.format_order(row(bid=bid, question="Вопрос один?\n" + "Длинный вопрос? " * 30))
+        self.assertLessEqual(len(text), card.FIT_LIMIT + 400)
+        self.assertNotIn("Вопрос", text.split("<pre>")[0])
+        self.assertIn("<pre>" + bid.strip()[:30], text)

@@ -12,7 +12,6 @@ DEFAULTS = {
     "exchanges": ["kwork"],                # exchanges to watch; each has its own switch in /freelance
     "kwork": {"categories": [39, 41]},     # settings of one exchange live in its own block. Kwork project categories: 39 mobile apps, 41 scripts, bots and mini apps (38 is websites)
     "max_cards_per_day": 20,               # cards per rolling 24 hours; changed in the chat with /limit_orders
-    "max_age_hours": 24,                   # an order older than this is not shown: the first bids matter, and it is probably taken
     "min_budget_rub": 0,                   # 0 = any budget: on Kwork it is often a placeholder. Set a number to skip orders below it
     "later_hours": 3,                      # a card snoozed with "Позже" comes back after this long
     "max_llm_per_run": 8,                  # orders sent to the LLM in one pass
@@ -20,6 +19,7 @@ DEFAULTS = {
                    "курсовая", "курсовую", "дипломная работа", "дипломную работу", "лабораторная", "реферат"],
     "rates_rub_per_hour": {"mobile": 1500, "web": 1000, "bot": 800},   # the formula: hours + 30%, times the rate
     "markup": 0.3,
+    "floor_share": 0.6,                    # how far the price may come down toward the customer's budget or the market: 0.6 = not below 60% of the formula
 }
 
 
