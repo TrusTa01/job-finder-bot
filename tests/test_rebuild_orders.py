@@ -102,12 +102,14 @@ class RebuildOrdersTests(unittest.TestCase):
 class PickTests(unittest.TestCase):
     """--last N takes the N newest over all sections together; --days cuts by age first."""
 
-    def test_last_is_shared_by_all_sections(self):
+    def test_last_takes_the_latest_cards_of_all_sections(self):
         now = time.time()
-        r = lambda i, d: {"id": i, "first_seen": now - d * 86400}
+        r = lambda i, d, m=None: {"id": i, "first_seen": now - d * 86400, "message_id": m}
         ids = lambda got: {k: [x["id"] for x in v] for k, v in got.items()}
-        got = rb._pick({"vacancies": [r("v5", 5), r("v0", 0)], "targets": [r("t1", 1), r("t4", 4)], "orders": [r("o2", 2)]}, 3, None)
-        self.assertEqual(ids(got), {"vacancies": ["v0"], "targets": ["t1"], "orders": ["o2"]})
+        got = rb._pick({"vacancies": [r("v5", 5, 10), r("v0", 0, 40)], "targets": [r("t1", 1, 30), r("t4", 4, 50)], "orders": [r("o2", 2, 20)]}, 3, None)
+        self.assertEqual(ids(got), {"vacancies": ["v0"], "targets": ["t4", "t1"], "orders": []})  # t4 was found earlier but its card came last
+        got = rb._pick({"vacancies": [], "targets": [r("queued", 0), r("shown", 3, 7)], "orders": []}, 1, None)
+        self.assertEqual(ids(got)["targets"], ["shown"])  # a queued target has no card in the chat: never the "latest"
         got = rb._pick({"vacancies": [r("v5", 5), r("v0", 0)], "targets": [r("t1", 1)], "orders": []}, None, 3)
         self.assertEqual(ids(got), {"vacancies": ["v0"], "targets": ["t1"], "orders": []})
 

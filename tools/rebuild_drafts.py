@@ -65,13 +65,16 @@ def _rejected_now(row) -> bool:
 
 def _pick(sections: dict, last: int | None, days: int | None) -> dict:
     """One choice over all sections together (vacancies, hidden market, orders): only what was first seen in the last
-    `days` days, then the `last` newest of everything, whatever section they are in. Each section stays oldest first."""
+    `days` days, then the `last` latest cards of everything, whatever section they are in. Each section stays oldest first.
+    "Latest" is the newest card in the chat (by its message id, one chat for all sections), not the newest find: a
+    hidden-market target still waiting in the queue has no card, and rebuilding it would change nothing the user can see."""
     cut = time.time() - days * 86400 if days else 0
     seen = lambda r: r["first_seen"] or 0
     sections = {k: sorted((r for r in rows if seen(r) >= cut), key=seen) for k, rows in sections.items()}
     if not last:
         return sections
-    newest = sorted(((seen(r), k, i) for k, rows in sections.items() for i, r in enumerate(rows)), reverse=True)[:last]
+    shown = lambda r: (r["message_id"] if "message_id" in r.keys() else None) or 0
+    newest = sorted(((shown(r), k, i) for k, rows in sections.items() for i, r in enumerate(rows) if shown(r)), reverse=True)[:last]
     keep = {(k, i) for _, k, i in newest}
     return {k: [r for i, r in enumerate(rows) if (k, i) in keep] for k, rows in sections.items()}
 
