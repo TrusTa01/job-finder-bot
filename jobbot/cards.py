@@ -95,7 +95,8 @@ def target(row, kind: str, variant: str, reminder: bool = False, returned: bool 
     if variant:
         out.append(f"🎚 Вариант: {e(variant)}")
     if row["pitch"]:
-        label = "Сообщение в Telegram" if row["mail_pitch"] else "Сообщение"
+        messengers = [n for n in ("Telegram", "WhatsApp") if n.lower() in (row["contact_channel"] or "").split("+")]
+        label = "Сообщение в " + " или ".join(messengers) if row["mail_pitch"] and messengers else "Сообщение"
         out += ["", f"✉️ <b>{label}</b> {COPY_HINT}", letter_pre(row["pitch"])]
     if row["mail_pitch"]:
         out += ["", f"📧 <b>Письмо на почту</b> {COPY_HINT}", f"Тема: <code>{e(row['subject'])}</code>", pre(row["mail_pitch"])]

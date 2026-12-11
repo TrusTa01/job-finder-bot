@@ -92,7 +92,7 @@ outreach:
   profile_terms: ["python", "backend"]   # what you do; search queries, channel filtering and relevance checks use these words
   exclude_terms: []                      # directions you do not consider, e.g. ["PHP", "1C"]: a company that does only these is skipped
   # search_queries use {term} for each profile term (defaults are in jobbot/outreach/conf.py):
-  # search_queries: ["студия разработки {term}", "{term} development studio outsourcing"]
+  # search_queries: ["студия разработки {term}", "аутстафф {term} разработчиков"]
   seed_sources: []                       # optional starting pages (catalogs, ratings): [{name: "...", url: "https://..."}]
   habr_queries: []                       # optional Habr Career searches whose employers become targets, e.g. ["Python"]
   max_new_per_day: 3                     # new cards per day

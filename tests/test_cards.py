@@ -14,7 +14,7 @@ def vac(**over):
 
 def target(**over):
     base = dict(id=7, name="Студия Икс", stack_hint="Flutter", summary="Делают приложения", site="https://x.example", contact_name="Анна", contact_role="CTO",
-                contact_value="@anna", pitch_variant="staff", pitch="Привет, Анна!", mail_pitch="", subject="")
+                contact_channel="telegram", contact_value="@anna", pitch_variant="staff", pitch="Привет, Анна!", mail_pitch="", subject="")
     return {**base, **over}
 
 

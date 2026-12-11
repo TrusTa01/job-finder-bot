@@ -100,6 +100,37 @@ def find(db, force: bool = False) -> dict:
     return stats
 
 
+def find_contacts(site: str, page: str) -> list[tuple[str, str]]:
+    """[(channel, value)] of a company: Telegram, WhatsApp and e-mail, at most one of each.
+    The contacts page is always opened: a manager's or founder's own Telegram is usually there, while the found page
+    often carries only a general mail or the company's news channel. Its contacts go first."""
+    contacts_url = next((link for link in web.links_of(page, site)
+                         if web.host(link) == web.host(site) and link.rstrip("/") != site.rstrip("/")
+                         and re.search(r"contact|kontakt|контакт", link, re.I)), None)
+    pages = [(web.fetch(contacts_url) or "") if contacts_url else "", page]
+    first = lambda pick: next((x for p in pages for x in pick(p)), None)
+    names, whatsapp, emails = first(web.tme_names), first(web.whatsapp_links), first(web.emails_of)
+    contacts = [("telegram", "@" + names) if names else None, ("whatsapp", whatsapp) if whatsapp else None, ("email", emails) if emails else None]
+    return [c for c in contacts if c]
+
+
+def refresh_contacts(db, row):
+    """Collect a target's contacts again from its site (the rules of find_contacts). What was found before and is not found
+    now is kept; new contacts go first. Returns the row as it is now; when the site does not load, nothing changes."""
+    page = web.fetch(row["site"])
+    if page is None:
+        return row
+    merged = dict(find_contacts(row["site"], page))
+    for channel, value in zip((row["contact_channel"] or "").split("+"), (row["contact_value"] or "").split("; ")):
+        if channel and value and channel not in merged:
+            merged[channel] = value
+    order = [c for c in ("telegram", "whatsapp", "email", "other") if c in merged]
+    channel, value = "+".join(order), "; ".join(merged[c] for c in order)
+    if (channel, value) != (row["contact_channel"] or "", row["contact_value"] or ""):
+        targets.set_contact(db, row["id"], channel, value)
+    return targets.get(db, row["id"])
+
+
 def _add_company(db, url: str, page: str, verdict: dict, source: str, stats: dict) -> None:
     kind = verdict.get("kind")
     if kind not in conf.cfg()["kinds"]:
@@ -116,15 +147,7 @@ def _add_company(db, url: str, page: str, verdict: dict, source: str, stats: dic
         return
     if targets.excluded(site):
         return
-    emails, names = web.emails_of(contact_page), web.tme_names(contact_page)
-    if not emails and not names:  # nothing on the home page: one try at the site's own contacts page
-        contacts_url = next((link for link in web.links_of(contact_page, site)
-                             if web.host(link) == web.host(site) and re.search(r"contact|kontakt|контакт", link, re.I)), None)
-        if contacts_url:
-            extra = web.fetch(contacts_url) or ""
-            emails, names = web.emails_of(extra), web.tme_names(extra)
-    contacts = [("telegram", "@" + names[0]) if names else None, ("email", emails[0]) if emails else None]
-    contacts = [c for c in contacts if c]
+    contacts = find_contacts(site, contact_page)
     added = targets.add(
         db, targets.domain_key(site), (verdict.get("name") or web.host(site))[:120], kind, site, source,
         str(verdict.get("stack_hint") or "")[:120], str(verdict.get("summary") or "")[:300],
@@ -194,6 +217,9 @@ def process(db, limit: int) -> dict:
         page = web.fetch(url)
         if page is None:
             targets.fail_candidate(db, row["key"])  # a timeout or a robots.txt that did not load: tried again later, three times in all
+            continue
+        if not web.russian(url, page):
+            targets.finish_candidate(db, row["key"])  # a foreign site: the pitches are in Russian, so no LLM call is spent on it
             continue
         try:
             verdict, usage = llm.triage_page(conf.terms(), url, web.title_of(page), web.text_of(page), conf.cfg()["exclude_terms"])

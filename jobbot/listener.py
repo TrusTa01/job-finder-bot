@@ -401,9 +401,10 @@ def _hidden_command(db, command: str, args: list[str]) -> str:
         return "Добавил в очередь, разберу при следующем проходе."
     if command == "/setcontact":
         if len(args) < 2 or not args[0].isdigit():
-            return "Формат: /setcontact 12 @username или /setcontact 12 почта@сайт.ру (номер цели в карточке)."
+            return "Формат: /setcontact 12 @username, /setcontact 12 почта@сайт.ру или /setcontact 12 wa.me/79001234567 (номер цели в карточке)."
         value = " ".join(args[1:])
-        channel = "telegram" if value.startswith("@") or "t.me/" in value else "email" if "@" in value else "other"
+        channel = ("telegram" if value.startswith("@") or "t.me/" in value else "whatsapp" if "wa.me/" in value or "whatsapp" in value.lower()
+                   else "email" if "@" in value else "other")
         if not outreach_targets.get(db, int(args[0])):
             return "Такой цели нет."
         outreach_targets.set_contact(db, int(args[0]), channel, value)

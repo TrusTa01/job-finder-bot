@@ -23,7 +23,7 @@ import time
 
 from jobbot import candidates, hh, limits, llm, notify, settings, store
 from jobbot.filters import CFG, _has
-from jobbot.outreach import conf, targets
+from jobbot.outreach import conf, discover, targets
 
 _BUDGET = {"hit": False}  # set when the run stopped at the daily limit, so the summary says so
 
@@ -86,7 +86,8 @@ def _target_rows(db) -> list:
 
 
 def _rebuild_targets(db, profile: str, rows, dry_run: bool) -> tuple[int, int, int]:
-    """Hidden-market targets the user has not written to: draft the chat message and the e-mail letter again.
+    """Hidden-market targets the user has not written to: collect the contacts again from the site, then draft the chat message
+    and the e-mail letter again.
     A target whose card was already sent gets a new card (the old one is removed); a target still waiting for its
     card only gets the new text and goes out in the usual daily flow."""
     print(f"targets to rebuild: {len(rows)}")
@@ -101,6 +102,7 @@ def _rebuild_targets(db, profile: str, rows, dry_run: bool) -> tuple[int, int, i
             print("stopped: daily LLM budget reached")
             _BUDGET["hit"] = True
             break
+        row = discover.refresh_contacts(db, row)  # a contact found since (the contacts page, WhatsApp) changes which texts are written
         variant = cfg["pitch_variants"].get(row["kind"], "contract")
         try:
             chat, mail = targets.wants(row)

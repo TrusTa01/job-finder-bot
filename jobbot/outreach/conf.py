@@ -15,8 +15,6 @@ DEFAULTS = {
         "{term} разработчики аутсорс компания",
         "заказать разработку на {term}",
         "команда {term} разработчиков для проекта",
-        "{term} development studio outsourcing",
-        "hire {term} developers agency remote",
     ],
     "seed_sources": [],           # listing pages (catalogs, ratings) fetched on the first run: [{name, url}]
     "habr_queries": [],           # Habr Career vacancy searches whose employers become targets

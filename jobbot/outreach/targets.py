@@ -37,10 +37,11 @@ def get(db, target_id: int) -> sqlite3.Row | None:
 
 
 def wants(row) -> tuple[bool, bool]:
-    """(chat message, e-mail letter) to draft for a target. A target with both contacts gets both texts; with no contact, the chat one."""
+    """(chat message, e-mail letter) to draft for a target. A messenger (Telegram, WhatsApp) gets the chat message, e-mail the letter,
+    a target with both gets both texts; with no contact, the chat one."""
     channels = (row["contact_channel"] or "").split("+")
     mail = "email" in channels
-    return (not mail or "telegram" in channels), mail
+    return (not mail or "telegram" in channels or "whatsapp" in channels), mail
 
 
 def set_pitch(db, target_id: int, pitch: str, variant: str, subject: str = "", mail_pitch: str = "") -> None:

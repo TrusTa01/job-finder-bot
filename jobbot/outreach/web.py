@@ -86,6 +86,7 @@ _last_hit: dict[str, float] = {}
 
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}")  # bounded: an unbounded run on a page of one long word is quadratic
 TME = re.compile(r"(?:https?://)?(?:t|telegram)\.me/([A-Za-z0-9_]{5,32})(?![A-Za-z0-9_/])", re.I)
+WA = re.compile(r"(?:wa\.me/|whatsapp\.com/send/?\?(?:[^\"'\s<>]*?&(?:amp;)?)?phone=|whatsapp://send/?\?phone=)\+?(\d{10,15})", re.I)
 SKIP_EMAIL = ("example.", "sentry", "wixpress", "@2x", ".png", ".jpg", ".svg", "noreply", "no-reply",
               "ivanov@", "ivan@", "petrov@", "name@", "email@", "your@", "user@", "test@", "mail@mail.", "@domain.", "@site.")  # placeholders from web templates
 
@@ -349,6 +350,29 @@ def title_of(page: str) -> str:
     return _scan(page)[0]
 
 
+RU_HOSTS = (".ru", ".xn--p1ai", ".su")  # .ru, .рф, .su
+
+
+HTML_LANG = re.compile(r"<html\b[^>]{0,500}?\blang=[\"']?([A-Za-z]{2})", re.I)
+CYRILLIC = re.compile("[а-яё]", re.I)
+
+
+def russian(url: str, page: str) -> bool:
+    """A site for the Russian-speaking market: a Russian domain, <html lang="ru">, a title with Cyrillic in it, or at least 10%
+    Cyrillic among the letters of the text. Each alone is enough: many Russian pages begin with a long run of Latin service
+    text (menus, widgets), and their studio pages are full of Latin tech words (Flutter, Dart, SMM); foreign sites score 0."""
+    if host(url).endswith(RU_HOSTS):
+        return True
+    lang = HTML_LANG.search(page[:5000])
+    title, text = _scan(page)
+    if (lang and lang.group(1).lower() == "ru") or CYRILLIC.search(title):
+        return True
+    text = text[:20000]
+    cyr = sum(1 for c in text if "а" <= c <= "я" or "А" <= c <= "Я" or c in "ёЁ")
+    lat = sum(1 for c in text if "a" <= c <= "z" or "A" <= c <= "Z")
+    return cyr >= 0.1 * (cyr + lat) if cyr + lat else True  # no text at all (a page drawn by scripts): leave it to the LLM
+
+
 def text_of(page: str, limit: int = 4000) -> str:
     return _scan(page)[1][:limit]
 
@@ -365,6 +389,11 @@ def links_of(page: str, base: str) -> list[str]:
 def emails_of(page: str) -> list[str]:
     found = [e.lower() for e in EMAIL.findall(html.unescape(page)) if not any(s in e.lower() for s in SKIP_EMAIL)]
     return list(dict.fromkeys(found))[:5]
+
+
+def whatsapp_links(page: str) -> list[str]:
+    """WhatsApp contacts of a page (wa.me links, api.whatsapp.com/send?phone=...), each as https://wa.me/<digits>."""
+    return list(dict.fromkeys("https://wa.me/" + n for n in WA.findall(page)))
 
 
 def tme_names(page: str) -> list[str]:
