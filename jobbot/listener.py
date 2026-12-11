@@ -119,7 +119,8 @@ def _target_action(data: str, target: dict) -> None:
         return
     if action == "sent":
         outreach_targets.mark_sent(db, target_id)
-        _call("editMessageReplyMarkup", {**target, "reply_markup": notify.target_markup(target_id, "sent")})
+        if not _call("deleteMessage", target).get("ok"):  # older than 48 hours: keep the card with the outcome buttons
+            _call("editMessageReplyMarkup", {**target, "reply_markup": notify.target_markup(target_id, "sent")})
     elif action == "reply":
         outreach_targets.set_status(db, target_id, "replied")
         _call("editMessageText", {**target, "text": f"💬 Ответили: {row['name']}", "reply_markup": {"inline_keyboard": []}})
@@ -147,7 +148,8 @@ def _order_action(data: str, target: dict) -> None:
         return
     if action == "sent":
         freelance_orders.mark_sent(db, order_id)
-        _call("editMessageReplyMarkup", {**target, "reply_markup": notify.order_markup(order_id, row["url"], "sent")})
+        if not _call("deleteMessage", target).get("ok"):  # older than 48 hours: keep the card with the link
+            _call("editMessageReplyMarkup", {**target, "reply_markup": notify.order_markup(order_id, row["url"], "sent")})
     elif action in ("later", "dead"):
         if action == "later":
             freelance_orders.mark_later(db, order_id, int(freelance_conf.cfg()["later_hours"]))
