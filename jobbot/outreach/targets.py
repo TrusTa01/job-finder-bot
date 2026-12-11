@@ -75,6 +75,25 @@ def mark_later(db, target_id: int) -> None:
     db.commit()
 
 
+def mark_dead(db, target_id: int) -> None:
+    """The user pressed "Неинтересно": final, but the time is kept so /restore can bring the card back."""
+    db.execute("UPDATE targets SET status='dead', dead_at=? WHERE id=?", (int(time.time()), target_id))
+    db.commit()
+
+
+def removed(db, limit: int) -> list[sqlite3.Row]:
+    """Targets whose card the user removed with a button ("Написал ✅" or "Неинтересно ❌"), newest first, with the time in gone_at (/restore)."""
+    return db.execute(
+        "SELECT *, CASE WHEN status='dead' THEN dead_at ELSE sent_at END AS gone_at FROM targets "
+        "WHERE (status='dead' AND dead_at IS NOT NULL) OR (status='sent' AND sent_at IS NOT NULL) ORDER BY gone_at DESC LIMIT ?", (limit,)).fetchall()
+
+
+def mark_restored(db, target_id: int, message_id: int) -> None:
+    """/restore sent the card again. notified_at stays as it was, so it does not count against the daily cap."""
+    db.execute("UPDATE targets SET status='notified', message_id=?, dead_at=NULL, sent_at=NULL, follow_up_at=NULL, follow_up_sent=0 WHERE id=?", (message_id, target_id))
+    db.commit()
+
+
 def due_later(db) -> list[sqlite3.Row]:
     return db.execute("SELECT * FROM targets WHERE status='later' AND follow_up_at<=? ORDER BY follow_up_at", (int(time.time()),)).fetchall()
 

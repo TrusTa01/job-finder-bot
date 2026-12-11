@@ -31,6 +31,23 @@ def update(db, order_id: int, **fields) -> None:
     db.commit()
 
 
+def mark_dead(db, order_id: int) -> None:
+    """The user pressed "Неинтересно": final, but the time is kept so /restore can bring the card back."""
+    update(db, order_id, status="dead", dead_at=int(time.time()))
+
+
+def removed(db, limit: int):
+    """Orders whose card the user removed with a button ("Откликнулся ✅" or "Неинтересно ❌"), newest first, with the time in gone_at (/restore)."""
+    return db.execute(
+        "SELECT *, CASE WHEN status='dead' THEN dead_at ELSE sent_at END AS gone_at FROM orders "
+        "WHERE (status='dead' AND dead_at IS NOT NULL) OR (status='sent' AND sent_at IS NOT NULL) ORDER BY gone_at DESC LIMIT ?", (limit,)).fetchall()
+
+
+def mark_restored(db, order_id: int, message_id: int) -> None:
+    """/restore sent the card again (notified_at stays, so it is not counted as a new card today)."""
+    update(db, order_id, status="notified", message_id=message_id, dead_at=None, sent_at=None)
+
+
 def waiting(db, status: str):
     return db.execute("SELECT * FROM orders WHERE status=? ORDER BY created DESC", (status,)).fetchall()
 

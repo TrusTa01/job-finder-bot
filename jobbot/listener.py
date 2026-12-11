@@ -128,7 +128,7 @@ def _target_action(data: str, target: dict) -> None:
         if action == "later":
             outreach_targets.mark_later(db, target_id)
         else:
-            outreach_targets.set_status(db, target_id, "dead")
+            outreach_targets.mark_dead(db, target_id)
         if not _call("deleteMessage", target).get("ok"):
             _call("editMessageText", {**target, "text": "⏳ отложено" if action == "later" else "❌ убрано", "reply_markup": {"inline_keyboard": []}})
 
@@ -154,7 +154,7 @@ def _order_action(data: str, target: dict) -> None:
         if action == "later":
             freelance_orders.mark_later(db, order_id, int(freelance_conf.cfg()["later_hours"]))
         else:
-            freelance_orders.update(db, order_id, status="dead")
+            freelance_orders.mark_dead(db, order_id)
         if not _call("deleteMessage", target).get("ok"):
             _call("editMessageText", {**target, "text": "⏳ отложено" if action == "later" else "❌ убрано", "reply_markup": {"inline_keyboard": []}})
 
@@ -427,7 +427,8 @@ def _hidden_command(db, command: str, args: list[str]) -> str:
 
 
 def _restore(message: dict, args: list[str]) -> None:
-    """/restore N: send back the last N cards the user dismissed with ❌ (N defaults to 1, at most 20)."""
+    """/restore N: send back the last N cards the user removed with ✅ or ❌, from all sections together: vacancies,
+    hidden-market targets, freelance orders (N defaults to 1, at most 20). The ✅ is undone too: the card is open again."""
     try:
         count = int(args[0]) if args else 1
     except ValueError:
@@ -435,18 +436,36 @@ def _restore(message: dict, args: list[str]) -> None:
     if not 1 <= count <= 20:
         return _reply(message, "Можно вернуть от 1 до 20 карточек.")
     db = store.connect()
-    rows = db.execute("SELECT id FROM vacancies WHERE status='dismissed' ORDER BY dismissed_at DESC LIMIT ?", (count,)).fetchall()
-    if not rows:
+    found = [(r["gone_at"] or 0, "v", r) for r in db.execute(
+        "SELECT *, CASE WHEN status='dismissed' THEN dismissed_at ELSE applied_at END AS gone_at FROM vacancies "
+        "WHERE status='dismissed' OR (status='notified' AND applied_at IS NOT NULL) ORDER BY gone_at DESC LIMIT ?", (count,))]
+    found += [(r["gone_at"], "t", r) for r in outreach_targets.removed(db, count)]
+    found += [(r["gone_at"], "o", r) for r in freelance_orders.removed(db, count)]
+    found.sort(key=lambda item: item[0], reverse=True)
+    if not found:
         return _reply(message, "Нечего возвращать: убранных карточек нет.")
     done = 0
-    for (vacancy_id,) in rows:
-        db.execute("UPDATE vacancies SET status='notified', dismissed_at=NULL WHERE id=?", (vacancy_id,))
-        db.commit()
-        fresh = db.execute("SELECT * FROM vacancies WHERE id=?", (vacancy_id,)).fetchone()
-        message_id = notify.send_card("↩️ <i>Возвращено: карточка снова в работе</i>\n\n" + notify.format_vacancy(fresh), vacancy_id, parse_mode="HTML")
+    for _, kind, row in found[:count]:
+        if kind == "v":
+            db.execute("UPDATE vacancies SET status='notified', dismissed_at=NULL, applied_at=NULL WHERE id=?", (row["id"],))
+            db.commit()
+            fresh = db.execute("SELECT * FROM vacancies WHERE id=?", (row["id"],)).fetchone()
+            message_id = notify.send_card("↩️ <i>Возвращено: карточка снова в работе</i>\n\n" + notify.format_vacancy(fresh), row["id"], parse_mode="HTML")
+            if message_id is not None:
+                store.mark_notified(db, row["id"], message_id)
+        elif kind == "t":
+            message_id = notify.send_card(notify.format_target(row, returned=True), markup=notify.target_markup(row["id"]), parse_mode="HTML")
+            if message_id is not None:
+                outreach_targets.mark_restored(db, row["id"], message_id)
+        else:
+            message_id = notify.send_card(notify.format_order(row, returned=True), markup=notify.order_markup(row["id"], row["url"]), parse_mode="HTML")
+            if message_id is not None:
+                freelance_orders.mark_restored(db, row["id"], message_id)
         if message_id is not None:
-            store.mark_notified(db, vacancy_id, message_id)
             done += 1
+            time.sleep(0.3)
+    if done < len(found[:count]):
+        _reply(message, f"Вернул {done} из {len(found[:count])}: остальные Telegram не принял, повторите /restore позже.")
 
 
 def _rebuild_running() -> bool:
