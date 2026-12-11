@@ -22,6 +22,8 @@ DEFAULTS = {
     "floor_share": 0.6,                    # how far the price may come down toward the customer's budget or the market: 0.6 = not below 60% of the formula
     "hours_per_day": 4,                    # hours of work a day on one order: turns the estimate into the term for the bid form
     "form_days": [1, 2, 3, 4, 5, 6, 7, 10, 14, 21, 30, 45, 60, 75, 90],   # the terms the Kwork bid form offers (availableDurations)
+    "lookup_providers": ["serper", "yandex", "ddg"],   # web search for the service an order names (has it an API, how payment works); the first one with a key that answers wins
+    "lookup_queries": 2,                  # search queries per order at most; 0 turns the search off
     "basic_min_rub": 1000,                # a budget below the range gets a basic package at that budget; below this sum it is a placeholder (Kwork shows 500) and gets none
 }
 

@@ -9,7 +9,10 @@ import math
 import sys
 import time
 
+from urllib.parse import urlparse
+
 from .. import alerts, limits, llm, notify, snoozed, store
+from ..outreach import search as web_search
 from . import attachments, conf, filters, guard, orders
 from .adapters import AdapterError, adapters
 
@@ -116,6 +119,32 @@ def _asks(verdict: dict) -> list[str]:
     """The keys of ASKS the customer wants answered in the bid, in their order, unknown ones dropped."""
     items = verdict.get("asks")
     return list(dict.fromkeys(x for x in items if x in ASKS)) if isinstance(items, list) else []
+
+
+def _lookup(verdict: dict, cfg: dict) -> str:
+    """What the web says about the outside service the order names (its API, how paying works), so the bid states facts
+    instead of guessing "if it has no official API". The screen gives the queries. "" when there was nothing to look up or
+    no search worked; a search that ran and found nothing says so, and the bid then says it found no open information."""
+    raw = verdict.get("lookup")
+    queries = list(dict.fromkeys(" ".join(q.split())[:120] for q in raw if isinstance(q, str) and q.strip())) if isinstance(raw, list) else []
+    queries = queries[:max(int(cfg.get("lookup_queries", 2)), 0)]
+    if not queries:
+        return ""
+    try:
+        found, used = web_search.search([(q, 0) for q in queries], cfg["lookup_providers"], "sync")
+    except Exception as e:  # a search that is down must not cost the bid
+        print(f"freelance lookup failed: {type(e).__name__}")
+        return ""
+    if not used:
+        return ""
+    lines = []
+    for q in queries:
+        hits = [h for h in found.get((q, 0)) or [] if h.get("title") or h.get("snippet")][:5]
+        if hits:
+            lines.append(f"Запрос: {q}")
+            lines += [f"- {urlparse(h['url']).netloc.removeprefix('www.')}: {' '.join((h.get('title') or '').split())}. "
+                      f"{' '.join((h.get('snippet') or '').split())[:300]}".rstrip() for h in hits]
+    return chr(10).join(lines) or "Искал: " + "; ".join(queries) + ". Ничего по делу не нашлось."
 
 
 def _first_stage(kind: str, verdict: dict, price, budget, cfg: dict):
@@ -262,7 +291,7 @@ def draft_order(db, row, profile: str, cfg: dict) -> dict:
     intended = stage[1] if stage else (price[0] if price else None)
     capped = bool(cap and intended and intended > cap)  # the form price is the exchange's ceiling, not a piece of work: no tasks for it
     bid, form, usage = llm.write_bid(profile, order, _estimate(price, hidden, question, row["budget"], stage, form_days, form_price, capped,
-                                                               asks, ongoing))
+                                                               asks, ongoing), _lookup(verdict, cfg))
     store.log_usage(db, *usage)
     tasks = [] if capped else _tasks(form["tasks"], form_price)
     if not bid:  # an empty answer would be asked for again every pass until the order expires: end it here

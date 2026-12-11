@@ -300,7 +300,7 @@ class HireTests(unittest.TestCase):
     def draft(self, verdict: dict, bid: str = "Здравствуйте! [часов в неделю] в неделю, оплата [ставка в месяц]."):
         seen = {}
 
-        def write_bid(profile, order, estimate):
+        def write_bid(profile, order, estimate, research=""):
             seen["estimate"] = estimate
             return bid, {"title": "Сайт", "tasks": [("Вёрстка", 10)]}, ("order_bid", "m", "e", 0, 0)
         with mock.patch.object(frun.llm, "screen_order", lambda p, o: (verdict, ("order_screen", "m", "e", 0, 0))), \
@@ -339,3 +339,39 @@ class HireTests(unittest.TestCase):
         out, estimate = self.draft({"fit": "yes", "kind": "web", "hours_min": 40, "hours_max": 60}, bid="Здравствуйте!")
         self.assertTrue(out["price_min"])
         self.assertNotIn("Заказчик прямо просит", estimate)
+
+
+class LookupTests(unittest.TestCase):
+    """The web search about the service an order names, given to the bid writer as facts."""
+    CFG = {"lookup_providers": ["serper"], "lookup_queries": 2}
+
+    def run_lookup(self, verdict, result=None, error=None):
+        calls = []
+
+        def search(jobs, providers, mode="async", combine=False):
+            calls.append(jobs)
+            if error:
+                raise error
+            return result
+        with mock.patch.object(frun.web_search, "search", search):
+            return frun._lookup(verdict, self.CFG), calls
+
+    def test_nothing_to_look_up_runs_no_search(self):
+        self.assertEqual(self.run_lookup({"lookup": []}), ("", []))
+        self.assertEqual(self.run_lookup({}), ("", []))
+
+    def test_hits_become_facts_with_the_site_name(self):
+        hits = [{"url": "https://www.docs.example.ai/billing", "title": "Billing", "snippet": "Auto top-up  credits\nwhen low"}]
+        text, calls = self.run_lookup({"lookup": ["Example API top up", "Example API top up", "x", "y"]},
+                                      ({("Example API top up", 0): hits}, "serper"))
+        self.assertEqual(calls, [[("Example API top up", 0), ("x", 0)]])  # duplicates dropped, at most lookup_queries
+        self.assertIn("Запрос: Example API top up", text)
+        self.assertIn("- docs.example.ai: Billing. Auto top-up credits when low", text)
+
+    def test_search_that_found_nothing_says_so(self):
+        text, _ = self.run_lookup({"lookup": ["Example API"]}, ({("Example API", 0): []}, "serper"))
+        self.assertIn("Ничего по делу не нашлось", text)
+
+    def test_search_that_did_not_run_gives_nothing(self):
+        self.assertEqual(self.run_lookup({"lookup": ["Example API"]}, ({}, ""))[0], "")
+        self.assertEqual(self.run_lookup({"lookup": ["Example API"]}, error=RuntimeError("down"))[0], "")
