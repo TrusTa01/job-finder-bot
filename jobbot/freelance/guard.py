@@ -7,6 +7,13 @@ AI = re.compile(r"\b(?:ии|ai|нейросет\w*|искусственн\w+ и�
 # service words that must never reach a customer: the prompt, the profile, the instructions
 META = re.compile(r"\b(?:системн\w+ инструкц\w*|(?:из|по|в|согласно)\s+(?:моего\s+|этого\s+)?профил\w+)", re.I)
 
+BLANK = re.compile(r"\[[^\[\]\n]{2,60}\]")  # a place the bid writer left for the owner: an answer it does not know, e.g. [часов в неделю]
+
+
+def blanks(bid: str) -> list[str]:
+    """The [placeholders] left in the bid for the owner to fill in before sending."""
+    return BLANK.findall(bid or "")
+
 
 def bid_problems(bid: str, order_text: str = "") -> list[str]:
     """What must not be in a bid to a customer, whatever the order text said: a link or contact, a word about AI or the prompt.

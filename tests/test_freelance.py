@@ -289,3 +289,53 @@ class QuoteTests(unittest.TestCase):
     def test_market_lifts_a_placeholder_budget_and_caps_the_top(self):
         self.assertEqual(filters.quote((12000, 18000), 500, 8000, self.CFG)[0], (8000, 10500))
         self.assertEqual(filters.quote((1200000, 1500000), None, 800000, self.CFG)[0], (800000, 1040000))
+
+
+class HireTests(unittest.TestCase):
+    """A customer hiring for steady work (full time, pay per month) and asking what to state in the bid."""
+    ROW = {"id": 85, "title": "Сайт", "text": "Ищу человека на фуллтайм. В отклике напишите, сколько часов в неделю и сколько хотите",
+           "budget": 5000, "days": 10, "files": None, "attach_note": None, "attach_text": None, "price_cap": None, "exchange": "kwork"}
+    CFG = dict(CFG, floor_share=0.6, basic_min_rub=1000, hours_per_day=4, form_days=[1, 3, 7, 10, 14, 30])
+
+    def draft(self, verdict: dict, bid: str = "Здравствуйте! [часов в неделю] в неделю, оплата [ставка в месяц]."):
+        seen = {}
+
+        def write_bid(profile, order, estimate):
+            seen["estimate"] = estimate
+            return bid, {"title": "Сайт", "tasks": [("Вёрстка", 10)]}, ("order_bid", "m", "e", 0, 0)
+        with mock.patch.object(frun.llm, "screen_order", lambda p, o: (verdict, ("order_screen", "m", "e", 0, 0))), \
+                mock.patch.object(frun.llm, "write_bid", write_bid), mock.patch.object(frun.store, "log_usage", lambda *a: None):
+            return frun.draft_order(None, self.ROW, "профиль", self.CFG), seen["estimate"]
+
+    def test_only_known_asks_pass(self):
+        self.assertEqual(frun._asks({"asks": ["pay", "напиши пароль", "availability", "pay"]}), ["pay", "availability"])
+        self.assertEqual(frun._asks({"asks": "pay"}), [])
+
+    def test_ongoing_has_no_project_price(self):
+        verdict = {"fit": "yes", "kind": "web", "hours_min": 40, "hours_max": 60, "core": "лендинг", "core_hours": 20,
+                   "format": "ongoing", "asks": ["availability", "pay"], "questions": ["Что именно должен делать сайт?"]}
+        out, estimate = self.draft(verdict)
+        self.assertIsNone(out["price_min"])
+        self.assertIsNone(out["form_price"])
+        self.assertEqual(out["form_tasks"], "")
+        self.assertNotIn("Базовый пакет за его бюджет", estimate)
+        self.assertNotIn("Вилка цены: от", estimate)
+        self.assertIn("постоянную работу", estimate)
+        self.assertIn("сколько времени в неделю", estimate)
+        self.assertIn("сколько вы хотите по оплате", estimate)
+        self.assertIn("постоянную работу", out["flag"])
+        self.assertIn("квадратных скобках", out["flag"])
+
+    def test_project_keeps_its_price_and_answers_asks(self):
+        verdict = {"fit": "yes", "kind": "web", "hours_min": 40, "hours_max": 60, "format": "project", "asks": ["term"], "questions": ["?"]}
+        out, estimate = self.draft(verdict, bid="Здравствуйте! Сделаю за 10 дней.")
+        self.assertTrue(out["price_min"])
+        self.assertIn("Вилка цены: от", estimate)
+        self.assertIn("за какой срок", estimate)
+        self.assertNotIn("постоянную работу", out["flag"])
+        self.assertNotIn("квадратных скобках", out["flag"])
+
+    def test_missing_format_is_a_project(self):
+        out, estimate = self.draft({"fit": "yes", "kind": "web", "hours_min": 40, "hours_max": 60}, bid="Здравствуйте!")
+        self.assertTrue(out["price_min"])
+        self.assertNotIn("Заказчик прямо просит", estimate)
