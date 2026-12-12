@@ -69,8 +69,12 @@ def _post(model: str, effort: str, system: str, user: str, max_tokens: int = 400
             r = requests.post(URL, json=body, headers=headers, timeout=180)
             if r.status_code == 200:
                 data = r.json()
-                return json.loads(data["choices"][0]["message"]["content"]), data.get("usage", {})
-            last = f"HTTP {r.status_code}"
+                content = data["choices"][0]["message"]["content"]
+                if "\ufffd" not in content:  # the model now and then emits broken bytes (a replacement character inside a word): ask again
+                    return json.loads(content), data.get("usage", {})
+                last = "broken characters"
+            else:
+                last = f"HTTP {r.status_code}"
         except (requests.RequestException, json.JSONDecodeError, KeyError) as e:
             last = type(e).__name__
         time.sleep(2 * (attempt + 1))
