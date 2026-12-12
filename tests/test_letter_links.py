@@ -28,6 +28,12 @@ class LetterLinksTests(unittest.TestCase):
         with mock.patch.dict(llm.CFG, {"letter_links": []}):
             self.assertEqual(llm.portfolio_line(), "")
 
+    def test_portfolio_label_phrase_is_kept(self):
+        from jobbot import llm
+        with mock.patch.dict(llm.CFG, {"letter_links": ["Вот моё креативное портфолио: https://f.example"]}):
+            self.assertEqual(llm.portfolio_line(), "Если интересно, вот моё креативное портфолио: https://f.example")
+            self.assertEqual(llm.with_links("Здравствуйте!"), "Здравствуйте!\n\nВот моё креативное портфолио: https://f.example")
+
     def test_pitch_gives_the_resume_too(self):
         from jobbot import llm
         with mock.patch.dict(llm.CFG, {"letter_links": ["Портфолио: https://p.example", "Резюме: https://cv.example"]}):

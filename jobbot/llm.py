@@ -169,8 +169,9 @@ def write_letter(profile: str, v: dict, description: str, issue: str, direct_mes
         f"УПОМЯНИ ЧАСОВОЙ ПОЯС: {'да' if issue else 'нет'}"
         + (f"\nССЫЛКИ ПОД ПИСЬМОМ: {', '.join(labels)}" if labels else "")
     )
-    out, usage = _post(LETTER_MODEL, LETTER_EFFORT, DM_SYSTEM if direct_message else LETTER_SYSTEM, user)
-    dashes = medium_dashes if CFG.get("medium_dash") else plain_dashes  # config.yaml `medium_dash: true`: the owner allows the medium dash in letters
+    out, usage = _post(LETTER_MODEL, LETTER_EFFORT, DM_SYSTEM if direct_message else LETTER_SYSTEM, user,
+                       max_tokens=8000)  # with a thin profile the model can think past 4000 tokens and return nothing
+    dashes =medium_dashes if CFG.get("medium_dash") else plain_dashes  # config.yaml `medium_dash: true`: the owner allows the medium dash in letters
     text = tidy_paragraphs(dashes(str(out.get("letter", "")).strip()))
     if not direct_message:
         text = with_links(text)
@@ -311,15 +312,26 @@ def resume_url() -> str:
     return ""
 
 
+def _portfolio_words() -> str:
+    """"вот моё портфолио", or the label of the portfolio line when it is already such a phrase
+    ("Вот моё креативное портфолио: https://..." gives "вот моё креативное портфолио")."""
+    for line in _letter_links():
+        if _is_resume(line):
+            continue
+        label = "" if line.lower().startswith("http") else line.split(":", 1)[0].strip()
+        return label[0].lower() + label[1:] if label.lower().startswith("вот ") else "вот моё портфолио"
+    return "вот моё портфолио"
+
+
 def portfolio_line() -> str:
     """The closing offer of an outreach pitch (Telegram message, e-mail letter): the links themselves, not a promise to send
     them later. Fixed wording, the URLs come from the config, nothing is invented."""
     url, cv = portfolio_url(), resume_url()
     if url and cv:
-        return f"Если интересно, вот моё портфолио: {url}\nРезюме: {cv}"
+        return f"Если интересно, {_portfolio_words()}: {url}\nРезюме: {cv}"
     if cv:
         return f"Если интересно, вот моё резюме: {cv}"
-    return f"Если интересно, вот моё портфолио: {url}" if url else ""
+    return f"Если интересно, {_portfolio_words()}: {url}" if url else ""
 
 
 def answer_questions(profile: str, card: str, description: str, ready_answers: str, question: str) -> tuple[list[tuple[str, str]], tuple]:
