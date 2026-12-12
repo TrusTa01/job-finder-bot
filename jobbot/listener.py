@@ -269,7 +269,7 @@ def _handle_message(message: dict, chat: str) -> None:
     """Answer /help and /start, or employer questions pasted as a reply to a vacancy card."""
     words = (message.get("text") or "").split()
     command = words[0].split("@")[0] if words else ""
-    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/redraw", "/restore", "/channels", "/addchannel", "/switch", "/status", "/search_status", *LIMIT_COMMANDS, "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *FREELANCE_COMMANDS, *stats.KINDS):
+    if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/redraw", "/restore", "/restore_later", "/channels", "/addchannel", "/switch", "/status", "/search_status", *LIMIT_COMMANDS, "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *FREELANCE_COMMANDS, *stats.KINDS):
         _command(message, command, chat, words[1:])
         return _delete_message(message)
     card, question = message.get("reply_to_message"), (message.get("text") or "").strip()
@@ -337,6 +337,8 @@ def _command(message: dict, command: str, chat: str, args: list[str] | None = No
         _reply(message, "Готово: " + (", ".join(f"{k} {v}" for k, v in done.items()) if done else "карточек для перерисовки нет") + ".")
     elif command == "/restore":
         _restore(message, args or [])
+    elif command == "/restore_later":
+        _restore_later(message)
     elif command == "/channels":
         _show_channels(db, chat)
     elif command == "/addchannel":
@@ -466,6 +468,31 @@ def _restore(message: dict, args: list[str]) -> None:
             time.sleep(0.3)
     if done < len(found[:count]):
         _reply(message, f"Вернул {done} из {len(found[:count])}: остальные Telegram не принял, повторите /restore позже.")
+
+
+_restoring_later = threading.Lock()  # a double tap would send every card twice
+
+
+def _restore_later(message: dict) -> None:
+    """/restore_later: all snoozed ("Позже") cards at once. In a thread, like the Да button: dozens of cards take a minute."""
+    if not _restoring_later.acquire(blocking=False):
+        return _reply(message, "Уже возвращаю отложенные карточки.")
+
+    def work():
+        try:
+            done, total = snoozed.restore_all(store.connect())
+            if not total:
+                _reply(message, "Отложенных карточек нет.")
+            elif done < total:
+                _reply(message, f"Вернул {done} из {total}. Если что-то осталось отложенным, повторите /restore_later позже.")
+            else:
+                _reply(message, f"Вернул отложенных карточек: {done}.")
+        except Exception as e:  # noqa: BLE001 - the thread must not die silently; no error text, it may hold the token URL
+            _reply(message, f"Не получилось вернуть все карточки: {type(e).__name__}. Повторите /restore_later позже.")
+        finally:
+            _restoring_later.release()
+
+    threading.Thread(target=work, daemon=True).start()
 
 
 def _rebuild_running() -> bool:
@@ -736,6 +763,7 @@ MENU = [
     ("rebuild", "Заново написать тексты для всего открытого"),
     ("redraw", "Перерисовать карточки в новом оформлении"),
     ("restore", "Вернуть последние убранные карточки: /restore 3"),
+    ("restore_later", "Вернуть сейчас все отложенные карточки"),
     ("channels", "Каналы, которые проверяет бот (убрать кнопкой)"),
     ("switch", "Включить или выключить источники поиска"),
     ("addchannel", "Добавить канал: /addchannel имя"),

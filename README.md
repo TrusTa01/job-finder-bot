@@ -79,7 +79,7 @@ A card from my copy of the bot, translated into English; the company name, avata
 - Questionnaires: if hh.ru shows that a vacancy has one, the card gets a warning and ready answers to the usual questions. Reply to the card with the employer's questions and the bot answers each one, the question in bold and the answer under it.
 - Phone, Telegram and e-mail are placeholders for the model. The program fills them in from `.env` afterwards, so contacts never reach the LLM.
 - Statistics for the month, the year and all time: applications, dismissed, interviews, offers, rejections, still waiting. An application older than 7 days without news counts as a rejection automatically. On the first day of each month the bot sends the previous month's summary.
-- `/rebuild` rewrites the letters of every unmarked vacancy and replaces the old cards; `/restore N` brings back the last N dismissed cards.
+- `/rebuild` rewrites the letters of every unmarked vacancy and replaces the old cards; `/restore N` brings back the last N dismissed cards; `/restore_later` returns every snoozed card at once.
 - `/channels` and `/addchannel` manage the Telegram channels; a new channel is accepted only if its preview page shows posts.
 - `/stop` pauses the search, `/start` resumes it. The bot deletes a command message once it is handled, so the chat stays clean.
 - An optional daily cap on vacancy cards (`limits.max_cards_per_day`): the rest waits for the next day.

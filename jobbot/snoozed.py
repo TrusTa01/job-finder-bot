@@ -127,3 +127,41 @@ def answer(db, yes: bool) -> str:
             orders.update(db, order_id, status="dead")
         done += 1
     return f"Вернул отложенных карточек: {done}." if yes else f"Убрал отложенных карточек: {done}."
+
+
+def restore_all(db) -> tuple[int, int]:
+    """/restore_later: every snoozed card of all sections comes back now, its time up or not, a section switched off or not.
+    notified_at stays as it was, so the returned cards take no place in the daily limits. Orders whose bids have closed
+    expire instead. Stops at the first card Telegram does not take; the rest stay snoozed. Returns (returned, total)."""
+    now = int(time.time())
+    cards = [("v", row["id"]) for row in db.execute("SELECT id FROM vacancies WHERE status='later' ORDER BY later_at")]
+    cards += [("t", row["id"]) for row in db.execute("SELECT id FROM targets WHERE status='later' ORDER BY follow_up_at")]
+    for row in db.execute("SELECT id, expires FROM orders WHERE status='later' ORDER BY later_at").fetchall():
+        if row["expires"] and row["expires"] < now:
+            orders.update(db, row["id"], status="expired")
+        else:
+            cards.append(("o", row["id"]))
+    done = 0
+    for kind, card_id in cards:
+        table = {"v": "vacancies", "t": "targets", "o": "orders"}[kind]
+        row = db.execute(f"SELECT * FROM {table} WHERE id=?", (card_id,)).fetchone()
+        if row["status"] != "later":
+            continue  # a regular pass returned it while the earlier ones were being sent
+        if kind == "v":
+            message_id = notify.send_card(notify.format_vacancy(row), card_id, parse_mode="HTML")
+        elif kind == "t":
+            message_id = notify.send_card(notify.format_target(row, returned=True), markup=notify.target_markup(card_id), parse_mode="HTML")
+        else:
+            message_id = notify.send_card(notify.format_order(row, returned=True), markup=notify.order_markup(card_id, row["url"]), parse_mode="HTML")
+        if message_id is None:
+            break
+        if kind == "v":
+            db.execute("UPDATE vacancies SET status='notified', message_id=? WHERE id=?", (message_id, card_id))
+            db.commit()
+        elif kind == "t":
+            targets.mark_returned(db, card_id, message_id)
+        else:
+            orders.update(db, card_id, status="notified", message_id=message_id)
+        done += 1
+        time.sleep(SEND_PAUSE)
+    return done, len(cards)
