@@ -8,8 +8,15 @@ from . import notify, settings
 
 def _edit(chat: str, message_id: int, text: str, markup: dict) -> str:
     """'ok' when the card was redrawn, 'same' when it already looked like this, otherwise the reason it could not be edited."""
-    reply = notify.call_api("editMessageText", {"chat_id": chat, "message_id": int(message_id), "text": text, "parse_mode": "HTML",
-                                                "disable_web_page_preview": True, "reply_markup": markup})
+    payload = {"chat_id": chat, "message_id": int(message_id), "text": text, "parse_mode": "HTML",
+               "disable_web_page_preview": True, "reply_markup": markup}
+    reply = notify.call_api("editMessageText", payload)
+    for _ in range(3):  # Telegram limits edits per chat: wait as long as it says and try again
+        wait = (reply.get("parameters") or {}).get("retry_after")
+        if reply.get("ok") or not wait:
+            break
+        time.sleep(int(wait) + 1)
+        reply = notify.call_api("editMessageText", payload)
     if reply.get("ok"):
         return "ok"
     reason = reply.get("description", "no answer")
