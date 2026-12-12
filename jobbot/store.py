@@ -74,7 +74,7 @@ def connect() -> sqlite3.Connection:
         except sqlite3.OperationalError:
             pass
     for table, column in (("found_sources", "tries INTEGER DEFAULT 0"), ("targets", "subject TEXT"), ("targets", "dead_at INTEGER"), ("orders", "dead_at INTEGER"), ("targets", "mail_pitch TEXT"), ("orders", "expires INTEGER"), ("orders", "price_note TEXT"),
-                          ("orders", "price_cap INTEGER"), ("orders", "offers INTEGER"), ("orders", "form_price INTEGER"), ("orders", "form_days INTEGER"), ("orders", "form_note TEXT"), ("orders", "form_tasks TEXT"), ("orders", "form_title TEXT")):  # columns added after the table was first created
+                          ("orders", "price_cap INTEGER"), ("orders", "offers INTEGER"), ("orders", "form_price INTEGER"), ("orders", "form_days INTEGER"), ("orders", "form_note TEXT"), ("orders", "form_tasks TEXT"), ("orders", "form_title TEXT"), ("orders", "research TEXT")):  # columns added after the table was first created
         try:
             db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
             db.commit()

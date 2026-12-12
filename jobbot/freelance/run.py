@@ -290,8 +290,9 @@ def draft_order(db, row, profile: str, cfg: dict) -> dict:
                                              _number(verdict.get("core_hours")) if verdict.get("core") else 0, row["days"], cfg)
     intended = stage[1] if stage else (price[0] if price else None)
     capped = bool(cap and intended and intended > cap)  # the form price is the exchange's ceiling, not a piece of work: no tasks for it
+    research = _lookup(verdict, cfg)
     bid, form, usage = llm.write_bid(profile, order, _estimate(price, hidden, question, row["budget"], stage, form_days, form_price, capped,
-                                                               asks, ongoing), _lookup(verdict, cfg))
+                                                               asks, ongoing), research)
     store.log_usage(db, *usage)
     tasks = [] if capped else _tasks(form["tasks"], form_price)
     if not bid:  # an empty answer would be asked for again every pass until the order expires: end it here
@@ -311,7 +312,7 @@ def draft_order(db, row, profile: str, cfg: dict) -> dict:
             "flag": ". ".join(flags), "hours_min": low, "hours_max": high, "price_min": price[0] if price else None,
             "price_max": price[1] if price else None, "price_note": price_note, "bid": bid,
             "form_price": form_price, "form_days": form_days, "form_note": form_note,
-            "form_tasks": json.dumps(tasks, ensure_ascii=False) if tasks else "", "form_title": form["title"]}
+            "form_tasks": json.dumps(tasks, ensure_ascii=False) if tasks else "", "form_title": form["title"], "research": research}
 
 
 def screen_new(db, profile: str, cfg: dict) -> dict:

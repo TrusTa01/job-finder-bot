@@ -14,9 +14,10 @@ from datetime import datetime, timezone
 
 import requests
 
-from . import candidates, getmatch, habr, hh, limits, llm, notify, redraw, settings, snoozed, stats, store, tgchannels, trudvsem
+from . import candidates, explain, getmatch, habr, hh, limits, llm, notify, redraw, settings, snoozed, stats, store, tgchannels, trudvsem
 from .filters import CFG, SOURCE_NAMES, WORK_FORMATS, set_source, source_on
 from .freelance import conf as freelance_conf, orders as freelance_orders
+from .freelance import guard as freelance_guard
 from .freelance.adapters import adapters as freelance_adapters
 from .outreach import conf as outreach_conf, targets as outreach_targets
 from .settings import ROOT
@@ -179,9 +180,9 @@ def _reply(message: dict, text: str, parse_mode: str | None = None) -> None:
     _call("sendMessage", payload)
 
 
-def _format_answers(items: list[tuple[str, str]]) -> str:
+def _format_answers(items: list[tuple[str, str]], dashes=llm.plain_dashes, fill=fill_contacts) -> str:
     """Telegram HTML: the question in bold, the answer below it."""
-    blocks = [f"<b>{html.escape(llm.plain_dashes(q))}</b>" + chr(10) + html.escape(llm.plain_dashes(fill_contacts(a))) for q, a in items if a]
+    blocks = [f"<b>{html.escape(dashes(q))}</b>" + chr(10) + html.escape(dashes(fill(a))) for q, a in items if a]
     return (chr(10) * 2).join(blocks)
 
 
@@ -266,7 +267,7 @@ def _delete_message(message: dict) -> None:
 
 
 def _handle_message(message: dict, chat: str) -> None:
-    """Answer /help and /start, or employer questions pasted as a reply to a vacancy card."""
+    """Answer /help and /start, the owner's question about a card («бот ...»), or employer and client questions pasted as a reply."""
     words = (message.get("text") or "").split()
     command = words[0].split("@")[0] if words else ""
     if str(message["chat"]["id"]) == chat and command in ("/help", "/start", "/stop", "/stats", "/stats_month", "/stats_year", "/stats_all", "/rebuild", "/redraw", "/restore", "/restore_later", "/channels", "/addchannel", "/switch", "/status", "/search_status", *LIMIT_COMMANDS, "/hidden_on", "/hidden_off", *HIDDEN_COMMANDS, *FREELANCE_COMMANDS, *stats.KINDS):
@@ -278,13 +279,19 @@ def _handle_message(message: dict, chat: str) -> None:
     db = store.connect()
     if store.spend_last_day(db) >= limits.budget_usd(db):
         return _reply(message, "Суточный лимит расходов на ИИ исчерпан, ответ будет позже.")
-    profile = candidates.load_profile()
-    if not profile:
-        return _reply(message, "Нет файла профиля, ответить не могу.")
-    vacancy_id = _vacancy_id(card)
-    description = hh.load_cache().get(vacancy_id or "", "")
-    ready = ready_answers(mask=True)  # the model never sees the real phone number
+    own = explain.owner_question(question)
     try:
+        if own is not None:
+            return _explain(db, message, card, own)
+        table, row = explain.card_row(db, card.get("message_id"))
+        if table == "orders":
+            return _answer_client(db, message, card, row, question)
+        profile = candidates.load_profile()
+        if not profile:
+            return _reply(message, "Нет файла профиля, ответить не могу.")
+        vacancy_id = _vacancy_id(card) or (row["id"] if table == "vacancies" else "")
+        description = hh.load_cache().get(vacancy_id, "")
+        ready = ready_answers(mask=True)  # the model never sees the real phone number
         items, usage = llm.answer_questions(profile, card.get("text") or "", description, ready, question)
         store.log_usage(db, *usage)
     except RuntimeError:
@@ -294,6 +301,38 @@ def _handle_message(message: dict, chat: str) -> None:
         _reply(message, text, "HTML")
     else:
         _reply(message, "Не получилось составить ответ.")
+
+
+def _explain(db, message: dict, card: dict, question: str) -> None:
+    """The owner asks the bot about its own text."""
+    if not question:
+        return _reply(message, "Напишите вопрос после слова «бот», например: бот, почему тут такой стек?")
+    profile, materials, rules = explain.context(db, card)
+    if not profile:
+        return _reply(message, "Нет файла профиля, ответить не могу.")
+    answer, usage = llm.explain(profile, materials, rules, question)
+    store.log_usage(db, *usage)
+    _reply(message, answer or "Не получилось составить ответ.")
+
+
+def _answer_client(db, message: dict, card: dict, row, question: str) -> None:
+    """A customer's questions on an order card: the freelance profile, no contacts, medium dash."""
+    profile = freelance_conf.load_profile()
+    if not profile:
+        return _reply(message, "Нет файла фриланс-профиля, ответить не могу.")
+    order = llm._order_text(dict(row))
+    items, usage = llm.answer_client(profile, order, card.get("text") or "", question)
+    store.log_usage(db, *usage)
+    text = _format_answers(items, llm.medium_dashes, fill=str)  # exchanges forbid contacts: nothing is filled in
+    if not text:
+        return _reply(message, "Не получилось составить ответ.")
+    answers = " ".join(a for _, a in items)
+    problems = freelance_guard.bid_problems(answers, f"{row['title']} {row['text']}")
+    if freelance_guard.blanks(answers):
+        problems.append("есть места в [квадратных скобках], впишите сами")
+    for problem in problems:
+        text += chr(10) * 2 + "⚠️ " + html.escape(problem) + ": уберите это перед отправкой" * (not problem.startswith("есть места"))
+    _reply(message, text, "HTML")
 
 
 def _report_failure(update: dict, chat: str) -> None:
