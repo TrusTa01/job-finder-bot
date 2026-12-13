@@ -39,7 +39,7 @@ def order(**over) -> Order:
 class ParseTests(unittest.TestCase):
     def test_reads_fields(self):
         (o,) = kwork.parse(page([row()]))
-        self.assertEqual((o.key, o.title, o.budget, o.days, o.category, o.customer), ("kwork:101", "Приложение на Flutter", 15000, 10, "39", "someone"))
+        self.assertEqual((o.key, o.title, o.budget, o.days, o.category, o.customer), ("kwork:101", "Приложение на Flutter", 15000, None, "39", "someone"))  # max_days is not the customer's term
         self.assertEqual(o.url, "https://kwork.ru/projects/101/view")
         self.assertEqual((o.price_cap, o.offers), (None, None))  # not on the page: unknown
         (o,) = kwork.parse(page([row(possiblePriceLimit=45000, kwork_count=39)]))
@@ -334,6 +334,12 @@ class HireTests(unittest.TestCase):
         self.assertIn("за какой срок", estimate)
         self.assertNotIn("постоянную работу", out["flag"])
         self.assertNotIn("квадратных скобках", out["flag"])
+
+    def test_about_is_kept_short_and_on_one_line(self):
+        out, _ = self.draft({"fit": "yes", "kind": "web", "about": "Нужен бот,\n который  продаёт подписку. " + "х" * 400}, bid="Здравствуйте!")
+        self.assertTrue(out["about"].startswith("Нужен бот, который продаёт подписку."))
+        self.assertEqual(out["about"], "Нужен бот, который продаёт подписку...")  # cut between words, never inside one
+        self.assertEqual(self.draft({"fit": "yes", "kind": "web"}, bid="Здравствуйте!")[0]["about"], "")
 
     def test_missing_format_is_a_project(self):
         out, estimate = self.draft({"fit": "yes", "kind": "web", "hours_min": 40, "hours_max": 60}, bid="Здравствуйте!")

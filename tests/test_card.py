@@ -19,6 +19,11 @@ class CardTests(unittest.TestCase):
             self.assertIn(part, text)
         self.assertNotIn("Вопрос", text)  # questions to the customer live in the bid itself, not on the card
 
+    def test_about_goes_right_under_the_title(self):
+        text = card.format_order(row(about="Нужен бот, который продаёт <подписку>."))
+        self.assertIn("<b>Бот для магазина</b>\n<i>Нужен бот, который продаёт &lt;подписку&gt;.</i>\n\n💵", text)
+        self.assertIn("<b>Бот для магазина</b>\n\n💵", card.format_order(row()))  # older rows have no such column
+
     def test_bid_form_values_and_offers(self):
         tasks = '[["Каркас бота и меню", 2000], ["Оплата и подписка", 3000]]'
         text = card.format_order(row(offers=39, form_price=5000, form_days=7, form_note="базовый пакет за бюджет заказчика",

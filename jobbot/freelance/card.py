@@ -50,7 +50,9 @@ def _format(row, returned: bool, details: bool) -> str:
     out = []
     if returned:
         out += ["↩️ <i>Вы отложили этот заказ, возвращаю карточку.</i>", ""]
-    out += [f"🛒 <b>{_e(exchange)}</b>" + (f" · {_e(kind)}" if kind else ""), f"<b>{_e(row['title'])}</b>", ""]
+    out += [f"🛒 <b>{_e(exchange)}</b>" + (f" · {_e(kind)}" if kind else ""), f"<b>{_e(row['title'])}</b>"]
+    out += [f"<i>{_e(_col(row, 'about'))}</i>"] if _col(row, "about") else []
+    out.append("")
     facts = [f"💵 бюджет заказчика {money(row['budget'])} ₽" if row["budget"] else "💵 бюджет не указан"]
     facts += [f"⏱ срок {row['days']} дн."] if row["days"] else []
     facts += [f"👤 {_e(row['customer'])}"] if row["customer"] else []

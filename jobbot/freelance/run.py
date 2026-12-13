@@ -278,6 +278,9 @@ def draft_order(db, row, profile: str, cfg: dict) -> dict:
     reason = " ".join(str(verdict.get("reason") or "").split())[:300]
     if verdict.get("fit") not in ("yes", "maybe"):
         return {"status": "skipped", "fit": "no", "reason": reason}
+    about = " ".join(str(verdict.get("about") or "").split())
+    if len(about) > 300:
+        about = about[:300].rsplit(" ", 1)[0].rstrip(" .,;:") + "..."
     kind = verdict.get("kind") if verdict.get("kind") in KINDS else "other"
     low, high = _number(verdict.get("hours_min")), _number(verdict.get("hours_max"))
     ongoing = verdict.get("format") == "ongoing"  # a hire for steady work: no project price, no basic package
@@ -308,7 +311,7 @@ def draft_order(db, row, profile: str, cfg: dict) -> dict:
     if guard.blanks(bid):
         flags.append("в предложении есть места в [квадратных скобках]: на эти вопросы заказчика бот не знает ответа, впишите сами")
     flags += [problem + ": уберите это перед отправкой" for problem in guard.bid_problems(bid, f"{row['title']} {row['text']} {order.get('attach_text') or ''}")]
-    return {"status": "drafted", "fit": verdict["fit"], "kind": kind, "reason": reason, "question": question, "hidden": hidden,
+    return {"status": "drafted", "fit": verdict["fit"], "kind": kind, "reason": reason, "about": about, "question": question, "hidden": hidden,
             "flag": ". ".join(flags), "hours_min": low, "hours_max": high, "price_min": price[0] if price else None,
             "price_max": price[1] if price else None, "price_note": price_note, "bid": bid,
             "form_price": form_price, "form_days": form_days, "form_note": form_note,
