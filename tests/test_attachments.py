@@ -497,6 +497,56 @@ class ProcessTests(unittest.TestCase):
         with self.assertRaises(attachments.LoginNeeded):
             attachments.process([self.f()])
 
+    def fetch(self, *answers):
+        """Runs the real _download against the given (status, location, body) answers; returns (bytes, requests made)."""
+        asked, left = [], list(answers)
+
+        class Answer:
+            def __init__(self, status, location, body):
+                self.status_code, self.headers, self.body = status, {"location": location} if location else {}, body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                pass
+
+            def raise_for_status(self):
+                pass
+
+            def iter_content(self, size):
+                return [self.body]
+
+        def get(url, headers, **kw):
+            asked.append((url, headers.get("Cookie")))
+            return Answer(*left.pop(0))
+        old, attachments.requests.get = attachments.requests.get, get
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._dl("https://kwork.ru/files/uploaded/a/t.docx", Path(d, "f"), "secret")
+                return Path(d, "f").read_bytes(), asked
+        finally:
+            attachments.requests.get = old
+
+    def test_file_served_from_the_cdn_is_not_a_logout(self):
+        data, asked = self.fetch((302, "https://cdn-edge.kwork.ru/files/uploaded/a/t.docx", b""), (200, "", b"file"))
+        self.assertEqual(data, b"file")
+        self.assertEqual(asked[1], ("https://cdn-edge.kwork.ru/files/uploaded/a/t.docx", None))  # the CDN gets no cookie
+
+    def test_redirect_back_to_the_site_is_a_logout(self):
+        for location in ("/projects/1", "/login", "https://kwork.ru/login"):
+            with self.assertRaises(attachments.LoginNeeded):
+                self.fetch((302, location, b""))
+
+    def test_redirect_elsewhere_is_neither_followed_nor_a_logout(self):
+        for location in ("https://evil.example/f", "https://kwork.ru.evil.example/f", "http://cdn-edge.kwork.ru/f", ""):
+            with self.assertRaises(ValueError):
+                self.fetch((302, location, b""))
+
+    def test_redirect_loop_ends(self):
+        with self.assertRaises(ValueError):
+            self.fetch(*[(302, "https://cdn-edge.kwork.ru/f", b"")] * 10)
+
     def test_no_cookie_no_download(self):
         attachments.settings.get = lambda name, default="": default
         attachments._download = lambda *a: self.fail("must not download")

@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 
@@ -98,17 +98,32 @@ def _download(url: str, dest: Path, cookie: str, max_bytes: int = MAX_BYTES) -> 
     host = urlparse(url).hostname or ""
     if host not in HOSTS or not url.startswith("https://"):
         raise ValueError("ссылка не на kwork.ru")
-    with requests.get(url, headers={"Cookie": cookie, "User-Agent": user_agent()}, proxies=proxies(), timeout=30, stream=True, allow_redirects=False) as r:
-        if r.status_code in (301, 302, 303, 307, 308):
-            raise LoginNeeded(r.headers.get("location", ""))
-        r.raise_for_status()
-        size = 0
-        with open(dest, "wb") as out:
-            for chunk in r.iter_content(65536):
-                size += len(chunk)
-                if size > max_bytes:
-                    raise ValueError(f"файл больше {max_bytes // (1024 * 1024)} МБ")
-                out.write(chunk)
+    headers = {"Cookie": cookie, "User-Agent": user_agent()}
+    for _ in range(4):
+        with requests.get(url, headers=headers, proxies=proxies(), timeout=30, stream=True, allow_redirects=False) as r:
+            if r.status_code in (301, 302, 303, 307, 308):
+                location = r.headers.get("location")
+                if not location:
+                    raise ValueError("переадресация без адреса")
+                target = urljoin(url, location)
+                to = urlparse(target)
+                if to.hostname in HOSTS:  # the login page or the order page: what a guest gets instead of the file
+                    raise LoginNeeded(target)
+                if to.scheme != "https" or not (to.hostname or "").endswith(".kwork.ru"):
+                    raise ValueError("ссылка не на kwork.ru")
+                # Kwork's file server (cdn-edge.kwork.ru) needs no login, so it is not given the cookie
+                url, headers = target, {"User-Agent": user_agent()}
+                continue
+            r.raise_for_status()
+            size = 0
+            with open(dest, "wb") as out:
+                for chunk in r.iter_content(65536):
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise ValueError(f"файл больше {max_bytes // (1024 * 1024)} МБ")
+                    out.write(chunk)
+            return
+    raise ValueError("слишком много переадресаций")
 
 
 def limit(ext: str) -> int:
