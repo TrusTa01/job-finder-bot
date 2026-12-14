@@ -257,14 +257,19 @@ def _read_files(db, row, order: dict) -> None:
     if not row["files"] or row["attach_note"] is not None:
         order["attach_note"], order["attach_text"] = row["attach_note"], row["attach_text"]
         return
+    usage = []
     try:
-        note, text = attachments.process(json.loads(row["files"]))
+        note, text = attachments.process(json.loads(row["files"]), usage)
     except attachments.LoginNeeded:
         alerts.problem(db, "freelance_login", "Kwork не пускает бота скачивать файлы заказов (cookie не работает или истекла). Заказы приходят без файлов, пока её не обновят.")
         note, text = "не скачаны (бот не вошёл в Kwork)", ""
     else:
         alerts.recovered(db, "freelance_login", "вход в Kwork для скачивания файлов снова работает.")
-    orders.update(db, row["id"], attach_note=note, attach_text=text)
+    finally:
+        for spent in usage:
+            store.log_usage(db, *spent)
+    if attachments.MODEL_DOWN not in note:  # otherwise kept only once the order goes on (draft_order)
+        orders.update(db, row["id"], attach_note=note, attach_text=text)
     order["attach_note"], order["attach_text"] = note, text
 
 
@@ -275,6 +280,8 @@ def draft_order(db, row, profile: str, cfg: dict) -> dict:
     _read_files(db, row, order)
     verdict, usage = llm.screen_order(profile, order)
     store.log_usage(db, *usage)
+    if attachments.MODEL_DOWN in str(order.get("attach_note") or ""):
+        orders.update(db, row["id"], attach_note=order["attach_note"], attach_text=order["attach_text"])
     reason = " ".join(str(verdict.get("reason") or "").split())[:300]
     if verdict.get("fit") not in ("yes", "maybe"):
         return {"status": "skipped", "fit": "no", "reason": reason}
