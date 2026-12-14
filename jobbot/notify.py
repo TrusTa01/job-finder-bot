@@ -182,6 +182,7 @@ def fill_contacts(text: str) -> str:
 
 
 TARGET_KINDS = {"studio": "студия", "outstaff": "аутстафф", "agency": "агентство", "product": "продуктовая компания"}
+# "later" is no longer drafted, its label stays for the cards written before that
 PITCH_VARIANTS = {"staff": "штат или удалёнка", "contract": "контракт или аутстафф", "later": "оставить контакт на будущее"}
 
 

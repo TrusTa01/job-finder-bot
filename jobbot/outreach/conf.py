@@ -19,7 +19,7 @@ DEFAULTS = {
     "seed_sources": [],           # listing pages (catalogs, ratings) fetched on the first run: [{name, url}]
     "habr_queries": [],           # Habr Career vacancy searches whose employers become targets
     "kinds": ["studio", "outstaff", "agency", "product"],
-    "pitch_variants": {"studio": "contract", "outstaff": "contract", "agency": "later", "product": "staff"},
+    "pitch_variants": {"studio": "contract", "outstaff": "contract", "agency": "contract", "product": "staff"},
     "signature_name": "",         # the name under "С уважением," in e-mail letters; Telegram, e-mail and portfolio links come from .env (APPLY_*, PORTFOLIO_LINKS)
     "max_new_per_day": 10,        # new target cards per rolling 24 hours; cards the user snoozed come back on top of this
     "follow_up_days": 7,          # one reminder this many days after "Написал"
